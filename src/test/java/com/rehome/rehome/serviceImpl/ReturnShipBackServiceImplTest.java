@@ -178,84 +178,99 @@ class ReturnShipBackServiceImplTest {
         when(returnRequestRepository.findByIdForUpdate(rrId)).thenReturn(Optional.of(returnRequest));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ShipBackStatus.class,
+            names = {"AWAITING_PAYMENT", "SHIPPING", "DELIVERED", "FAILED"})
+    void unpaidStatusCannotCreateShipmentOrChangeData(ShipBackStatus status) {
+        returnRequest.setShipBackStatus(status);
+        assertThatThrownBy(() -> service.ship(moderator, rrId))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
+        assertThat(returnRequest.getShipBackStatus()).isEqualTo(status);
+        assertThat(returnRequest.getShipBackTrackingCode()).isNull();
+        verify(returnRequestRepository, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService, walletRepository,
+                walletTransactionRepository, platformFundRepository, businessNotifications, auditLogger);
+    }
+
     @Test
-    void recipientFreightUsesExistingTrackingStateAndNeverChargesTheApp() {
+    void pendingVnPayDoesNotCountAsPaid() {
+        returnRequest.setShipBackVnpTxnRef("RSB-pending");
+        assertThatThrownBy(() -> service.ship(moderator, rrId))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService, walletRepository);
+    }
+
+    @Test
+    void missingStatusIsNotPaid() {
+        returnRequest.setShipBackStatus(null);
+        assertThatThrownBy(() -> service.ship(moderator, rrId))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ShipBackPaymentMethod.class, names = {"WALLET", "VNPAY"})
+    void paidFeeIsNeverCollectedAgainAndShipmentRetriesAreIdempotent(ShipBackPaymentMethod method) {
         stubShipment();
-        service.shipWithRecipientFee(moderator, rrId);
-        service.shipWithRecipientFee(moderator, rrId);
+        Instant paidAt = Instant.now().minusSeconds(30);
+        returnRequest.setShipBackStatus(ShipBackStatus.PAID);
+        returnRequest.setShipBackPaymentMethod(method);
+        returnRequest.setShipBackPaidAt(paidAt);
+        service.ship(moderator, rrId);
         service.ship(moderator, rrId);
 
         var sent = ArgumentCaptor.forClass(GhnCreateOrderRequest.class);
         verify(ghnApi).createOrder(eq(GHN_TOKEN), eq(GHN_SHOP), sent.capture());
-        assertThat(sent.getValue().getPaymentTypeId()).isEqualTo(2);
+        assertThat(sent.getValue().getPaymentTypeId()).isEqualTo(1);
         assertThat(sent.getValue().getCodAmount()).isZero();
         assertThat(sent.getValue().getClientOrderCode()).isEqualTo("RSB-" + rrId);
         assertThat(returnRequest.getShipBackStatus()).isEqualTo(ShipBackStatus.SHIPPING);
-        assertThat(returnRequest.getShipBackPaymentMethod()).isEqualTo(ShipBackPaymentMethod.GHN_RECIPIENT);
-        assertThat(returnRequest.getShipBackPaidAt()).isNull();
-        assertThat(returnRequest.getShipBackFeeDeadline()).isNull();
+        assertThat(returnRequest.getShipBackPaidAt()).isEqualTo(paidAt);
+        assertThat(returnRequest.getShipBackPaymentMethod()).isEqualTo(method);
         verify(returnRequestRepository).save(returnRequest);
         verify(queueService).dequeue(QueueType.RETURN_SHIP_BACK, rrId.toString());
         org.mockito.Mockito.verifyNoInteractions(walletRepository, walletTransactionRepository, platformFundRepository, vnPayApi);
     }
 
     @Test
-    void alreadyPaidFeeIsNotCollectedAgainByGhn() {
+    void legacyRecipientShipmentCannotBypassPrepayment() {
+        returnRequest.setShipBackStatus(ShipBackStatus.SHIPPING);
+        returnRequest.setShipBackPaymentMethod(ShipBackPaymentMethod.GHN_RECIPIENT);
+        returnRequest.setShipBackTrackingCode("LEGACY");
+        assertThatThrownBy(() -> service.ship(moderator, rrId))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, returnRequestService, queueService);
+    }
+
+    @Test
+    void failedGhnRequestPreservesPaymentAndDoesNotCreateFakeTracking() {
         stubShipment();
-        Instant paidAt = Instant.now().minusSeconds(30);
         returnRequest.setShipBackStatus(ShipBackStatus.PAID);
-        returnRequest.setShipBackPaymentMethod(ShipBackPaymentMethod.WALLET);
+        Instant paidAt = Instant.now().minusSeconds(30);
         returnRequest.setShipBackPaidAt(paidAt);
-        service.shipWithRecipientFee(moderator, rrId);
-
-        var sent = ArgumentCaptor.forClass(GhnCreateOrderRequest.class);
-        verify(ghnApi).createOrder(eq(GHN_TOKEN), eq(GHN_SHOP), sent.capture());
-        assertThat(sent.getValue().getPaymentTypeId()).isEqualTo(1);
-        assertThat(returnRequest.getShipBackPaidAt()).isEqualTo(paidAt);
-        assertThat(returnRequest.getShipBackPaymentMethod()).isEqualTo(ShipBackPaymentMethod.WALLET);
-        org.mockito.Mockito.verifyNoInteractions(walletRepository, walletTransactionRepository, platformFundRepository);
-    }
-
-    @Test
-    void pendingVnPayCannotBeSwitchedToRecipientPayment() {
-        returnRequest.setShipBackVnpTxnRef("RSB-pending");
-        assertThatThrownBy(() -> service.shipWithRecipientFee(moderator, rrId))
-                .isInstanceOf(ConflictException.class).extracting("code")
-                .isEqualTo("RETURN_SHIP_BACK_PAYMENT_IN_PROGRESS");
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService, walletRepository);
-        verify(returnRequestRepository, never()).save(any());
-    }
-
-    @Test
-    void failedGhnRequestDoesNotMarkFreightPaidOrCreateFakeTracking() {
-        stubShipment();
         when(ghnApi.createOrder(anyString(), anyString(), any())).thenThrow(new RuntimeException("timeout"));
-        Instant deadline = returnRequest.getShipBackFeeDeadline();
-        assertThatThrownBy(() -> service.shipWithRecipientFee(moderator, rrId)).isInstanceOf(GhnException.class);
-        assertThat(returnRequest.getShipBackStatus()).isEqualTo(ShipBackStatus.AWAITING_PAYMENT);
+        assertThatThrownBy(() -> service.ship(moderator, rrId)).isInstanceOf(GhnException.class);
+        assertThat(returnRequest.getShipBackStatus()).isEqualTo(ShipBackStatus.PAID);
         assertThat(returnRequest.getShipBackTrackingCode()).isNull();
-        assertThat(returnRequest.getShipBackPaidAt()).isNull();
-        assertThat(returnRequest.getShipBackFeeDeadline()).isEqualTo(deadline);
+        assertThat(returnRequest.getShipBackPaidAt()).isEqualTo(paidAt);
         verify(returnRequestRepository, never()).save(any());
         org.mockito.Mockito.verifyNoInteractions(queueService, walletRepository, walletTransactionRepository, platformFundRepository);
     }
 
     @Test
-    void wrongWarehouseCannotCreateRecipientShipmentOrReadExistingTracking() {
+    void wrongWarehouseCannotCreateShipmentOrReadExistingTracking() {
         moderator.setWarehouse(Warehouse.builder().id(UUID.randomUUID()).build());
         returnRequest.setShipBackTrackingCode("EXISTING");
-        assertThatThrownBy(() -> service.shipWithRecipientFee(moderator, rrId)).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> service.ship(moderator, rrId)).isInstanceOf(ForbiddenException.class);
         org.mockito.Mockito.verifyNoInteractions(ghnApi, returnRequestService);
     }
 
     @Test
-    void pickupChoiceAndExpiredUnpaidRequestCannotCreateShipment() {
+    void paidWarehousePickupChoiceCannotCreateShipment() {
+        returnRequest.setShipBackStatus(ShipBackStatus.PAID);
         returnRequest.setInvalidReturnChoice(InvalidReturnChoice.WAREHOUSE_PICKUP);
-        assertThatThrownBy(() -> service.shipWithRecipientFee(moderator, rrId)).isInstanceOf(ConflictException.class);
-        returnRequest.setInvalidReturnChoice(InvalidReturnChoice.SHIP_BACK);
-        returnRequest.setPickupDeadline(Instant.now().minusSeconds(1));
-        assertThatThrownBy(() -> service.shipWithRecipientFee(moderator, rrId))
-                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_PICKUP_EXPIRED");
+        assertThatThrownBy(() -> service.ship(moderator, rrId))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_RESHIPMENT_NOT_ALLOWED");
         org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService);
     }
 
@@ -264,10 +279,10 @@ class ReturnShipBackServiceImplTest {
         when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(order.getId()))
                 .thenReturn(List.of(OrderItem.builder().product(product).priceAtOrder(new BigDecimal("300000")).build()));
         GhnCreateOrderResponse response = org.mockito.Mockito.mock(GhnCreateOrderResponse.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
-        when(response.getData().getOrderCode()).thenReturn("GHN-RECIPIENT");
+        when(response.getData().getOrderCode()).thenReturn("GHN-PREPAID");
         when(ghnApi.createOrder(anyString(), anyString(), any())).thenReturn(response);
         when(returnRequestService.getDetailForModerator(moderator, rrId))
-                .thenReturn(ReturnRequestResponse.builder().id(rrId.toString()).shipBackTrackingCode("GHN-RECIPIENT").build());
+                .thenReturn(ReturnRequestResponse.builder().id(rrId.toString()).shipBackTrackingCode("GHN-PREPAID").build());
     }
 
     @Test

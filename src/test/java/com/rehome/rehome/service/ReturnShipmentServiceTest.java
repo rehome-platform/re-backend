@@ -81,11 +81,11 @@ class ReturnShipmentServiceTest {
                 .isInstanceOf(GhnException.class);
     }
     @Test void creationDelegatesToTheExistingShipBackService() {
-        when(shipBack.shipWithRecipientFee(moderator,request.getId()))
+        when(shipBack.ship(moderator,request.getId()))
                 .thenReturn(ReturnRequestResponse.builder().shipBackTrackingCode("RSB-EXISTING").build());
         var response=service.createReshipment(moderator,request.getId());
         assertThat(response.getGhnTrackingCode()).isEqualTo("RSB-EXISTING");
-        verify(shipBack).shipWithRecipientFee(moderator,request.getId());
+        verify(shipBack).ship(moderator,request.getId());
         verifyNoInteractions(ghn,returns);
     }
     @Test void localTrackingCodesCannotBePrinted() {

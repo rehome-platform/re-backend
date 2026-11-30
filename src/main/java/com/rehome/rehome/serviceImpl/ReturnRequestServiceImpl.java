@@ -466,12 +466,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
         boolean degraded = Boolean.TRUE.equals(returnRequest.getDegraded());
 
-        ReturnedItemAction action = null;
-        if (resolution == ReturnRequestStatus.VALID && !degraded) {
-            if (StringUtils.hasText(request.getAction())) {
-                action = parseItemAction(request.getAction());
-            }
-        }
+        ReturnedItemAction requestedAction = StringUtils.hasText(request.getAction())
+                ? parseItemAction(request.getAction()) : null;
+        ReturnedItemAction action = resolution == ReturnRequestStatus.VALID && !degraded ? requestedAction : null;
 
         Instant now = Instant.now();
         returnRequest.setResolutionNote(request.getResolutionNote());
@@ -541,10 +538,10 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if (request == null || !StringUtils.hasText(request.action())) {
             throw new BadRequestException("action is required.");
         }
-        ReturnedItemAction action = parseItemAction(request.action());
         ReturnRequest item = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Return request not found"));
         requireReturnWarehouse(moderator, item);
+        ReturnedItemAction action = parseItemAction(request.action());
         if (item.getStatus() != ReturnRequestStatus.VALID || item.getItemAction() != null) {
             throw new ConflictException("Return must be VALID and have no item action.", "RETURN_ITEM_ACTION_NOT_ALLOWED");
         }
@@ -573,11 +570,17 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     }
 
     private ReturnedItemAction parseItemAction(String action) {
+        ReturnedItemAction parsed;
         try {
-            return ReturnedItemAction.valueOf(action.trim().toUpperCase(Locale.ROOT));
+            parsed = ReturnedItemAction.valueOf(action.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("action phải là RELIST, RETURN_TO_SELLER hoặc DISCARD.");
+            throw new BadRequestException("action hiện chỉ hỗ trợ RELIST.");
         }
+        if (parsed != ReturnedItemAction.RELIST) {
+            throw new ConflictException("Tạm thời chỉ hỗ trợ đăng bán lại (RELIST) cho hàng trả hợp lệ.",
+                    "RETURN_ITEM_ACTION_NOT_SUPPORTED");
+        }
+        return parsed;
     }
 
     private void openDegradedItemCase(Account moderator, ReturnRequest returnRequest) {

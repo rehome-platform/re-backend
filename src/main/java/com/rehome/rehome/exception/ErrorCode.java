@@ -150,7 +150,7 @@ public enum ErrorCode {
     FILE_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Định dạng file không được hỗ trợ."),
     FILE_CONTENT_MISMATCH(HttpStatus.BAD_REQUEST, "Nội dung file không khớp với định dạng khai báo."),
     PRODUCT_IMAGE_NOT_CLOTHING(HttpStatus.BAD_REQUEST,
-            "Ảnh sản phẩm phải hiển thị rõ quần hoặc áo. Vui lòng chọn ảnh khác."),
+            "Ảnh sản phẩm phải hiển thị rõ áo, quần, chân váy, đầm hoặc jumpsuit. Vui lòng chọn ảnh khác."),
     PRODUCT_IMAGE_VALIDATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
             "Chưa thể kiểm tra ảnh sản phẩm. Vui lòng thử lại sau."),
     INVALID_UPLOAD_FOLDER(HttpStatus.BAD_REQUEST, "folder không hợp lệ."),

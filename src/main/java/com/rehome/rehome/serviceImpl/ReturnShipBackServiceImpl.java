@@ -441,16 +441,6 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
     @Override
     @Transactional
     public ReturnRequestResponse ship(Account moderator, UUID returnRequestId) {
-        return createShipment(moderator, returnRequestId, false);
-    }
-
-    @Override
-    @Transactional
-    public ReturnRequestResponse shipWithRecipientFee(Account moderator, UUID returnRequestId) {
-        return createShipment(moderator, returnRequestId, true);
-    }
-
-    private ReturnRequestResponse createShipment(Account moderator, UUID returnRequestId, boolean allowRecipientFee) {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(returnRequestId)
                 .orElseThrow(() -> new AppException(ErrorCode.RETURN_REQUEST_NOT_FOUND));
 
@@ -460,10 +450,15 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
             throw new ConflictException("Yêu cầu trả hàng không ở trạng thái không hợp lệ.", "RETURN_NOT_INVALID");
         }
         if (StringUtils.hasText(returnRequest.getShipBackTrackingCode())) {
+            // An already-shipped prepaid request can be retried without creating a second shipment.
+            // Legacy recipient-paid shipments do not bypass the new prepayment requirement.
+            if (returnRequest.getShipBackStatus() != ShipBackStatus.PAID && returnRequest.getShipBackPaidAt() == null) {
+                throw new ConflictException(
+                        "Yêu cầu gửi lại hàng chưa được thanh toán phí.", "RETURN_SHIP_BACK_NOT_PAID");
+            }
             return returnRequestService.getDetailForModerator(moderator, returnRequestId);
         }
-        boolean prepaid = returnRequest.getShipBackStatus() == ShipBackStatus.PAID;
-        if (!prepaid && !allowRecipientFee) {
+        if (returnRequest.getShipBackStatus() != ShipBackStatus.PAID) {
             throw new ConflictException(
                     "Yêu cầu gửi lại hàng chưa được thanh toán phí.", "RETURN_SHIP_BACK_NOT_PAID");
         }
@@ -471,23 +466,10 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 || returnRequest.getPickedUpAt() != null || returnRequest.getResolvedAt() != null) {
             throw new ConflictException("Người mua chưa chọn gửi lại hoặc đã nhận lại hàng.", "RETURN_RESHIPMENT_NOT_ALLOWED");
         }
-        if (!prepaid) {
-            if (returnRequest.getShipBackStatus() != null && returnRequest.getShipBackStatus() != ShipBackStatus.AWAITING_PAYMENT) {
-                throw new ConflictException("Yêu cầu không còn chờ tạo vận đơn gửi lại.", "RETURN_RESHIPMENT_NOT_ALLOWED");
-            }
-            if (StringUtils.hasText(returnRequest.getShipBackVnpTxnRef())) {
-                throw new ConflictException("Đang có giao dịch VNPay trả phí gửi lại. Vui lòng kiểm tra giao dịch trước.",
-                        "RETURN_SHIP_BACK_PAYMENT_IN_PROGRESS");
-            }
-            if (returnRequest.getPickupDeadline() != null && !returnRequest.getPickupDeadline().isAfter(Instant.now())) {
-                throw new ConflictException("Đã quá hạn nhận lại hàng trả.", "RETURN_PICKUP_EXPIRED");
-            }
-        }
-
         Order order = returnRequest.getOrder();
         List<OrderItem> items = orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(order.getId());
         if (items.isEmpty()) throw new ConflictException("Đơn hàng không có sản phẩm để gửi lại.", "ORDER_ITEMS_EMPTY");
-        GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items, prepaid ? 1 : 2);
+        GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items);
 
         GhnCreateOrderResponse ghnResponse;
         try {
@@ -506,10 +488,6 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         returnRequest.setShipBackTrackingCode(trackingCode);
         returnRequest.setShipBackStatus(ShipBackStatus.SHIPPING);
         returnRequest.setShipBackShippedAt(Instant.now());
-        if (!prepaid) {
-            returnRequest.setShipBackPaymentMethod(ShipBackPaymentMethod.GHN_RECIPIENT);
-            returnRequest.setShipBackFeeDeadline(null);
-        }
         returnRequestRepository.save(returnRequest);
 
         queueService.dequeue(QueueType.RETURN_SHIP_BACK, returnRequest.getId().toString());
@@ -518,8 +496,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
 
         businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
                 "ReHome đã gửi lại hàng trả",
-                "đã gửi lại hàng qua GHN · Mã vận đơn: " + trackingCode + "."
-                        + (prepaid ? "" : " Vui lòng thanh toán cước vận chuyển trực tiếp cho GHN khi nhận hàng."));
+                "đã gửi lại hàng qua GHN · Mã vận đơn: " + trackingCode + ".");
 
         return returnRequestService.getDetailForModerator(moderator, returnRequestId);
     }
@@ -532,7 +509,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         }
     }
 
-    private GhnCreateOrderRequest buildShipBackOrderRequest(ReturnRequest returnRequest, List<OrderItem> items, int paymentTypeId) {
+    private GhnCreateOrderRequest buildShipBackOrderRequest(ReturnRequest returnRequest, List<OrderItem> items) {
         Order order = returnRequest.getOrder();
         Warehouse warehouse = order.getWarehouse();
 
@@ -604,7 +581,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 .width(defaultPackageWidthCm)
                 .height(defaultPackageHeightCm)
                 .serviceTypeId(2)
-                .paymentTypeId(paymentTypeId)
+                .paymentTypeId(1)
                 .requiredNote("CHOXEMHANGKHONGTHU")
                 .codAmount(0)
                 .orderValue(order.getSubtotal().intValue())

@@ -1,5 +1,7 @@
 # API cho các sửa lỗi Web ngày 30/11/2026
 
+> Cập nhật đợt 2 (B21): chính sách người nhận trả cước đã hủy. `/reshipment` dùng chung luồng trả phí trước bằng Ví/VNPay; chưa PAID trả 409 `RETURN_SHIP_BACK_NOT_PAID`. Các đoạn mô tả người nhận trả GHN bên dưới là lịch sử triển khai cũ.
+
 Áp dụng cho BE ReHome sau merge develop `a56b785`. Chạy script `scripts/2026-11-30_web_backend_support.sql` trên PostgreSQL khi triển khai; script không reset DB, không thêm enum CHECK và chạy lại được. Không chạy lại `seed_demo_full.sql` trên DB đang dùng vì file seed có bước xóa dữ liệu.
 
 ## B1 / W5 - in nhãn và dùng chung luồng gửi lại hàng của develop

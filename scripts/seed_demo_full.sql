@@ -2049,7 +2049,7 @@ BEGIN
     SELECT * INTO STRICT source_payment FROM payments WHERE status='SUCCESS' ORDER BY id LIMIT 1;
     SELECT id INTO STRICT seller_wallet FROM wallets WHERE member_id=seller_id;
     FOR r IN SELECT * FROM (VALUES (201,'AWAITING_PAYMENT'),(202,'PAID'),(203,'SHIPPING'),
-        (204,'DELIVERED'),(205,'FAILED'),(206,'GHN_RECIPIENT')) AS t(seq,state)
+        (204,'DELIVERED'),(205,'FAILED')) AS t(seq,state)
     LOOP
         sku := 'HCM-ASM-'||lpad((9000+r.seq)::text,6,'0');
         original_receipt := pg_temp.seed_demo_stock(sku,r.seq,'SOLD',seller_id,10);
@@ -2079,16 +2079,16 @@ BEGIN
             'resolved_at',CASE WHEN r.state='DELIVERED' THEN now()-interval '30 minutes' ELSE NULL END,
             'invalid_return_choice',CASE WHEN r.state='FAILED' THEN 'WAREHOUSE_PICKUP' ELSE 'SHIP_BACK' END,
             'ghn_return_tracking_code','LOCAL-DEMO-RETURN-'||r.seq,
-            'ship_back_status',CASE WHEN r.state='GHN_RECIPIENT' THEN 'SHIPPING' ELSE r.state END,
+            'ship_back_status',r.state,
             'ship_back_fee',25000,'ship_back_fee_deadline',CASE WHEN r.state='AWAITING_PAYMENT' THEN now()+interval '20 minutes' ELSE NULL END,
             'ship_back_address_id',source_order.shipping_address_id,'ship_back_recipient_name',source_order.shipping_recipient_name,
             'ship_back_phone',source_order.shipping_phone,'ship_back_address_detail',source_order.shipping_address_detail,
             'ship_back_ward_name',source_order.shipping_ward_name,'ship_back_province_name',source_order.shipping_province_name,
-            'ship_back_payment_method',CASE WHEN r.state='GHN_RECIPIENT' THEN 'GHN_RECIPIENT' WHEN r.state<>'AWAITING_PAYMENT' THEN 'VNPAY' ELSE NULL END,
-            'ship_back_paid_at',CASE WHEN r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN now()-interval '3 hours' ELSE NULL END,
-            'ship_back_vnp_txn_ref',CASE WHEN r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN 'RSB-DEMO-'||r.seq ELSE NULL END,
-            'ship_back_tracking_code',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED','GHN_RECIPIENT') THEN 'LOCAL-DEMO-SB-'||r.seq ELSE NULL END,
-            'ship_back_shipped_at',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED','GHN_RECIPIENT') THEN now()-interval '2 hours' ELSE NULL END,
+            'ship_back_payment_method',CASE WHEN r.state<>'AWAITING_PAYMENT' THEN 'VNPAY' ELSE NULL END,
+            'ship_back_paid_at',CASE WHEN r.state<>'AWAITING_PAYMENT' THEN now()-interval '3 hours' ELSE NULL END,
+            'ship_back_vnp_txn_ref',CASE WHEN r.state<>'AWAITING_PAYMENT' THEN 'RSB-DEMO-'||r.seq ELSE NULL END,
+            'ship_back_tracking_code',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED') THEN 'LOCAL-DEMO-SB-'||r.seq ELSE NULL END,
+            'ship_back_shipped_at',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED') THEN now()-interval '2 hours' ELSE NULL END,
             'ship_back_delivered_at',CASE WHEN r.state='DELIVERED' THEN now()-interval '30 minutes' ELSE NULL END,
             'ship_back_failed_at',CASE WHEN r.state='FAILED' THEN now()-interval '30 minutes' ELSE NULL END))).*;
         INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,created_at)
@@ -2103,7 +2103,7 @@ BEGIN
         INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,created_at)
         VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','COMMISSION_REVENUE',price-payout,'SUCCESS',
             'Demo B12: hoa hồng đơn gửi lại',order_id,now()-interval '5 days');
-        IF r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN
+        IF r.state<>'AWAITING_PAYMENT' THEN
             INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,related_return_request_id,created_at)
             VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','RETURN_SHIP_BACK_FEE',25000,'SUCCESS',
                 'Demo B12: phí gửi lại trả qua VNPay',order_id,return_id,now()-interval '3 hours');
@@ -3059,7 +3059,7 @@ SELECT setval('product_sku_seq',
 --   2 kho (TP.HCM + Hà Nội)        18 danh mục       20 thương hiệu
 --   18 tài khoản (4 ORGANIZATION)   4 gói VIP         2 mẫu voucher + 6 luật theo hạng
 --   29 tham số hệ thống            6 từ khoá vi phạm
---   Số liệu nền dưới đây chưa cộng 12 ca B12 cuối file (6 thương lượng + 6 gửi lại).
+--   Số liệu nền dưới đây chưa cộng 11 ca B12 cuối file (6 thương lượng + 5 gửi lại).
 --   91 sản phẩm nền, trong đó 57 ĐANG BÁN:
 --        - 25 áo (tryon_slot = TOP)      áo thun, sơ mi, polo, len, hoodie, khoác,
 --                                        blazer, áo kiểu
@@ -3094,8 +3094,8 @@ SELECT setval('product_sku_seq',
 
 -- B12 bổ sung: 6 ca thương lượng HCM-ASM-009101..009106 (AWAITING_PRICE, PROPOSED,
 -- COUNTER_OFFERED, CONFIRMED, DECLINED, EXPIRED), xem bằng member1@rehome.com.
--- 6 ca gửi lại HCM-ASM-009201..009206 / OD-2026-009201..009206: AWAITING_PAYMENT,
--- PAID, SHIPPING, DELIVERED, FAILED, SHIPPING do người nhận trả GHN. Member1 là người
+-- 5 ca gửi lại HCM-ASM-009201..009205 / OD-2026-009201..009205: AWAITING_PAYMENT,
+-- PAID, SHIPPING, DELIVERED, FAILED. Người mua phải trả phí trước bằng Ví/VNPay. Member1 là người
 -- mua, member2 là người ký gửi. Mã LOCAL-DEMO không in được nhãn thật; dùng ca
 -- AWAITING_PAYMENT hoặc PAID để thử tạo vận đơn sandbox rồi in.
 -- Số dư ví/quỹ và mã bút toán được tính lại ở bước tổng hợp hiện có sau các ca này.

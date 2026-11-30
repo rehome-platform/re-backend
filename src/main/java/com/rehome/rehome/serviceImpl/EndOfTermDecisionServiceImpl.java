@@ -9,7 +9,6 @@ import com.rehome.rehome.entity.enums.ReConsignCounterResponseAction;
 import com.rehome.rehome.entity.enums.ReConsignNegotiationAction;
 import com.rehome.rehome.entity.enums.ReConsignStatus;
 import com.rehome.rehome.entity.enums.WarehouseAuditGroup;
-import com.rehome.rehome.config.ConsignmentProperties;
 import com.rehome.rehome.constant.SystemConfigKeys;
 import com.rehome.rehome.dto.request.DecideEndOfTermRequest;
 import com.rehome.rehome.dto.request.ReConsignCounterOfferRequest;
@@ -65,7 +64,6 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
     private final ProductRepository productRepository;
     private final ConsignmentReceiptRepository consignmentReceiptRepository;
     private final ReConsignNegotiationHistoryRepository negotiationHistoryRepository;
-    private final ConsignmentProperties consignmentProperties;
     private final ReceiptClauseRenderer receiptClauseRenderer;
     private final SystemConfigReader systemConfigReader;
     private final QueueService queueService;
@@ -214,16 +212,38 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             throw new AppException(ErrorCode.RE_CONSIGN_TERMS_ALREADY_SET);
         }
 
-        ConsignmentProperties cfg = consignmentProperties;
         ConsignmentReceipt old = product.getConsignmentReceipt();
 
         BigDecimal agreedPrice = request.getAgreedPrice().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal floorPriceRatio = systemConfigReader.getDecimal(SystemConfigKeys.FLOOR_PRICE_RATIO,
+                SystemConfigKeys.DEFAULT_FLOOR_PRICE_RATIO);
         BigDecimal floorPrice = request.getFloorPrice() != null
                 ? request.getFloorPrice().setScale(2, RoundingMode.HALF_UP)
-                : agreedPrice.multiply(cfg.getFloorPriceRate()).setScale(2, RoundingMode.HALF_UP);
+                : agreedPrice.multiply(floorPriceRatio).setScale(2, RoundingMode.HALF_UP);
         if (floorPrice.signum() <= 0 || floorPrice.compareTo(agreedPrice) > 0) {
             throw new AppException(ErrorCode.INVALID_FLOOR_PRICE);
         }
+
+        int termLengthDays = request.getTermLengthDays() != null
+                ? request.getTermLengthDays()
+                : systemConfigReader.getInt(SystemConfigKeys.TERM_LENGTH_DAYS,
+                        SystemConfigKeys.DEFAULT_TERM_LENGTH_DAYS);
+        int maxRenewals = request.getMaxRenewals() != null
+                ? request.getMaxRenewals()
+                : systemConfigReader.getInt(SystemConfigKeys.MAX_RENEWALS,
+                        SystemConfigKeys.DEFAULT_MAX_RENEWALS);
+        BigDecimal commissionRateTerm1 = request.getCommissionRateTerm1() != null
+                ? request.getCommissionRateTerm1()
+                : systemConfigReader.getDecimal(SystemConfigKeys.COMMISSION_RATE_TERM1,
+                        SystemConfigKeys.DEFAULT_COMMISSION_RATE_TERM1);
+        BigDecimal commissionRateTerm2 = request.getCommissionRateTerm2() != null
+                ? request.getCommissionRateTerm2()
+                : systemConfigReader.getDecimal(SystemConfigKeys.COMMISSION_RATE_TERM2,
+                        SystemConfigKeys.DEFAULT_COMMISSION_RATE_TERM2);
+        BigDecimal commissionRateTerm3 = request.getCommissionRateTerm3() != null
+                ? request.getCommissionRateTerm3()
+                : systemConfigReader.getDecimal(SystemConfigKeys.COMMISSION_RATE_TERM3,
+                        SystemConfigKeys.DEFAULT_COMMISSION_RATE_TERM3);
 
         ConsignmentReceipt newReceiptDraft = ConsignmentReceipt.builder()
                 .receiptNo(generateReceiptNo())
@@ -237,16 +257,17 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
                         ? request.getModeratorNote().trim() : null)
                 .agreedPrice(agreedPrice)
                 .floorPrice(floorPrice)
-                .termLengthDays(request.getTermLengthDays() != null
-                        ? request.getTermLengthDays() : cfg.getTermLengthDays())
-                .maxRenewals(request.getMaxRenewals() != null
-                        ? request.getMaxRenewals() : cfg.getMaxRenewals())
-                .freeWithdrawalWindowDays(cfg.getFreeWithdrawalWindowDays())
-                .commissionRateTerm1(orDefault(request.getCommissionRateTerm1(), cfg.getCommissionRateTerm1()))
-                .commissionRateTerm2(orDefault(request.getCommissionRateTerm2(), cfg.getCommissionRateTerm2()))
-                .commissionRateTerm3(orDefault(request.getCommissionRateTerm3(), cfg.getCommissionRateTerm3()))
-                .withdrawalFee(cfg.getWithdrawalFee())
-                .degradedCompensationRate(cfg.getDegradedCompensationRate())
+                .termLengthDays(termLengthDays)
+                .maxRenewals(maxRenewals)
+                .freeWithdrawalWindowDays(systemConfigReader.getInt(SystemConfigKeys.FREE_WITHDRAWAL_WINDOW_DAYS,
+                        SystemConfigKeys.DEFAULT_FREE_WITHDRAWAL_WINDOW_DAYS))
+                .commissionRateTerm1(commissionRateTerm1)
+                .commissionRateTerm2(commissionRateTerm2)
+                .commissionRateTerm3(commissionRateTerm3)
+                .withdrawalFee(systemConfigReader.getDecimal(SystemConfigKeys.WITHDRAWAL_FEE,
+                        SystemConfigKeys.DEFAULT_WITHDRAWAL_FEE))
+                .degradedCompensationRate(systemConfigReader.getDecimal(SystemConfigKeys.DEGRADED_COMPENSATION_RATE,
+                        SystemConfigKeys.DEFAULT_DEGRADED_COMPENSATION_RATE))
                 .confirmedAt(null)
                 .build();
         newReceiptDraft.setClausesSnapshot(receiptClauseRenderer.render(newReceiptDraft));

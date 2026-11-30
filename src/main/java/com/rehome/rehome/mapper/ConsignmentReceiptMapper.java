@@ -62,7 +62,6 @@ public final class ConsignmentReceiptMapper {
         return items;
     }
 
-    // Bản đầy đủ cho màn xác nhận biên nhận; phải gọi trong transaction vì đọc quan hệ lazy
     public static ConsignmentReceiptResponse toResponse(ConsignmentReceipt r, String sku) {
         ConsignmentReceiptResponse dto = toResponse(r);
         if (dto == null) {
@@ -79,13 +78,20 @@ public final class ConsignmentReceiptMapper {
         return dto;
     }
 
-    // Thêm productId và previousPrice khi biên nhận sinh ra từ quyết định ký gửi lại
     public static ConsignmentReceiptResponse toResponse(ConsignmentReceipt r, String sku,
                                                         EndOfTermDecision reConsignDecision) {
         ConsignmentReceiptResponse dto = toResponse(r, sku);
         if (dto != null && reConsignDecision != null) {
             dto.setProductId(reConsignDecision.getProduct().getId());
             dto.setPreviousPrice(reConsignDecision.getProduct().getCurrentPrice());
+            dto.setReConsignStatus(reConsignDecision.getReConsignStatus());
+            dto.setProposalDeadline(reConsignDecision.getProposalDeadline());
+            dto.setProposalRound(reConsignDecision.getProposalRound());
+            dto.setCounterRoundsUsed(reConsignDecision.getCounterRoundsUsed());
+            dto.setMemberCounterPrice(reConsignDecision.getMemberCounterPrice());
+            dto.setMemberCounterNote(reConsignDecision.getMemberCounterNote());
+            dto.setModeratorResponse(reConsignDecision.getModeratorResponse());
+            dto.setModeratorResponseNote(reConsignDecision.getModeratorResponseNote());
         }
         return dto;
     }

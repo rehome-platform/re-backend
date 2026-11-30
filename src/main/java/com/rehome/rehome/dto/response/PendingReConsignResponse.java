@@ -1,5 +1,6 @@
 package com.rehome.rehome.dto.response;
 
+import com.rehome.rehome.entity.enums.ReConsignStatus;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -9,7 +10,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-// Một dòng trong danh sách "chờ Moderator chốt giá ký gửi lại"
 @Getter
 @Setter
 @NoArgsConstructor
@@ -18,10 +18,14 @@ public class PendingReConsignResponse {
     private UUID decisionId;
     private String productId;
     private String productName;
-    // Giá đang bán lúc hết kỳ
     private BigDecimal currentPrice;
-    // Giá thỏa thuận của biên nhận cũ, để Moderator tham khảo
     private BigDecimal previousAgreedPrice;
-    // Lúc Member chọn ký gửi lại
     private Instant decidedAt;
+
+    private ReConsignStatus reConsignStatus;
+    private BigDecimal memberCounterPrice;
+    private String memberCounterNote;
+    private Instant counteredAt;
+    private Instant moderatorResponseDeadline;
+    private boolean overdue;
 }

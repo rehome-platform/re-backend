@@ -75,7 +75,6 @@ public class QueueServiceImpl implements QueueService {
     private final AccountRepository accountRepository;
     private final BusinessNotifications businessNotifications;
 
-    // Không đặt readOnly: tab RETURN có thể phải bù dòng hàng đợi còn thiếu (syncPendingReturnRequests)
     @Override
     @Transactional
     public List<QueueItemResponse> list(String type, Account moderator) {
@@ -96,6 +95,8 @@ public class QueueServiceImpl implements QueueService {
             QueueType queueType = parseType(type);
             if (!onlyMine && queueType == QueueType.RETURN) {
                 syncPendingReturnRequests(warehouse);
+            } else if (!onlyMine && queueType == QueueType.RETURN_SHIP_BACK) {
+                syncPaidReturnShipBacks(warehouse);
             }
             items = onlyMine ? queueItemRepository.findVisibleByTypeClaimedBy(queueType, warehouse, moderator)
                     : queueItemRepository.findVisibleByType(queueType, warehouse);
@@ -103,8 +104,6 @@ public class QueueServiceImpl implements QueueService {
         return toResponses(items);
     }
 
-    // Yêu cầu trả hàng PENDING tạo trước khi có hàng đợi (hoặc bị sót lúc tạo) không có dòng trong queue_items
-    // nên tab Trả hàng bị rỗng. Bù các dòng còn thiếu cho kho của Moderator; đã có dòng thì giữ nguyên.
     private void syncPendingReturnRequests(Warehouse warehouse) {
         List<String> pendingIds = returnRequestRepository.findPendingIdsByWarehouse(warehouse).stream()
                 .map(UUID::toString)
@@ -122,11 +121,23 @@ public class QueueServiceImpl implements QueueService {
         }
     }
 
-    // DG-01: QueueItemResponse của PACKING cần kèm dữ liệu đơn hàng (mã đơn, người nhận,
-    // số món, vị trí kệ, thời gian chờ); LEGAL_CHANGE kèm nội dung xin đổi (xem bên dưới);
-    // FORM_REVIEW / INSPECTION / ORG_VERIFICATION / WITHDRAWAL kèm targetName + subjectSubtitle;
-    // WITHDRAWAL kèm thêm sku, ảnh, phí, hạn lấy hàng; DONATION_PICKUP kèm sku, chiến dịch, tổ chức, status.
-    // Mọi dữ liệu nạp theo lô từ danh sách refId nên số truy vấn cố định, không phụ thuộc số dòng hàng đợi.
+    private void syncPaidReturnShipBacks(Warehouse warehouse) {
+        List<String> paidIds = returnRequestRepository.findPaidShipBackIdsByWarehouse(warehouse).stream()
+                .map(UUID::toString)
+                .toList();
+        if (paidIds.isEmpty()) {
+            return;
+        }
+        Set<String> queuedRefIds = new HashSet<>();
+        queueItemRepository.findByTypesAndRefIds(List.of(QueueType.RETURN_SHIP_BACK), paidIds)
+                .forEach(q -> queuedRefIds.add(q.getRefId()));
+        for (String refId : paidIds) {
+            if (!queuedRefIds.contains(refId)) {
+                enqueue(QueueType.RETURN_SHIP_BACK, refId, warehouse);
+            }
+        }
+    }
+
     private List<QueueItemResponse> toResponses(List<QueueItem> items) {
         List<UUID> packingOrderIds = items.stream()
                 .filter(i -> i.getType() == QueueType.PACKING)
@@ -158,9 +169,10 @@ public class QueueServiceImpl implements QueueService {
         }
 
         List<UUID> returnRequestIds = items.stream()
-                .filter(i -> i.getType() == QueueType.RETURN)
+                .filter(i -> i.getType() == QueueType.RETURN || i.getType() == QueueType.RETURN_SHIP_BACK)
                 .map(i -> parseUuid(i.getRefId()))
                 .filter(Objects::nonNull)
+                .distinct()
                 .toList();
 
         Map<UUID, ReturnRequest> returnRequestsById = new HashMap<>();
@@ -210,7 +222,6 @@ public class QueueServiceImpl implements QueueService {
             }
         }
 
-        // Nhánh ký gửi: FORM_REVIEW / INSPECTION cùng trỏ tới id form ký gửi
         List<UUID> consignmentFormIds = items.stream()
                 .filter(i -> i.getType() == QueueType.FORM_REVIEW || i.getType() == QueueType.INSPECTION)
                 .map(i -> parseUuid(i.getRefId()))
@@ -223,7 +234,6 @@ public class QueueServiceImpl implements QueueService {
         if (!consignmentFormIds.isEmpty()) {
             consignmentFormRepository.findAllById(consignmentFormIds).forEach(f -> formsById.put(f.getId(), f));
 
-            // getId() trên proxy lazy không kích hoạt query
             List<UUID> memberIds = formsById.values().stream()
                     .map(f -> f.getMember().getId())
                     .distinct()
@@ -234,8 +244,6 @@ public class QueueServiceImpl implements QueueService {
             }
         }
 
-        // Nhánh tổ chức: ORG_VERIFICATION có refId là accountId của tổ chức; người đại diện là
-        // @Embedded trên OrganizationProfile nên không phát sinh truy vấn thêm
         List<UUID> organizationIds = items.stream()
                 .filter(i -> i.getType() == QueueType.ORG_VERIFICATION)
                 .map(i -> parseUuid(i.getRefId()))
@@ -249,8 +257,6 @@ public class QueueServiceImpl implements QueueService {
                     .forEach(o -> organizationsById.put(o.getAccountId(), o));
         }
 
-        // Nhánh rút hàng: WITHDRAWAL có refId là id yêu cầu rút hàng; tên món lấy từ product (fetch sẵn),
-        // tên và mã người ký gửi lấy theo lô từ MemberProfile (getId() trên proxy lazy không kích hoạt query)
         List<UUID> withdrawalIds = items.stream()
                 .filter(i -> i.getType() == QueueType.WITHDRAWAL)
                 .map(i -> parseUuid(i.getRefId()))
@@ -274,7 +280,6 @@ public class QueueServiceImpl implements QueueService {
             }
         }
 
-        // Ảnh đại diện món cần rút: nạp 1 lô cho mọi sản phẩm, lấy ảnh đầu tiên theo displayOrder
         Map<String, String> withdrawalImageByProductId = new HashMap<>();
         if (!withdrawalsById.isEmpty()) {
             List<String> withdrawalProductIds = withdrawalsById.values().stream()
@@ -287,7 +292,6 @@ public class QueueServiceImpl implements QueueService {
             }
         }
 
-        // Nhánh quyên góp: DONATION_PICKUP có refId là id Donation; product, chiến dịch, tổ chức fetch sẵn theo lô
         List<UUID> donationIds = items.stream()
                 .filter(i -> i.getType() == QueueType.DONATION_PREP || i.getType() == QueueType.DONATION_PICKUP
                         || i.getType() == QueueType.DONATION_REASSIGN)
@@ -335,6 +339,16 @@ public class QueueServiceImpl implements QueueService {
                 String sellerName = sellerNameByOrderId.get(order.getId());
                 String buyerName = buyerNameByOrderId.get(order.getId());
                 return QueueItemResponse.fromReturn(q, order, sellerName, buyerName);
+            }
+            if (q.getType() == QueueType.RETURN_SHIP_BACK) {
+                UUID returnRequestId = parseUuid(q.getRefId());
+                ReturnRequest returnRequest = returnRequestId == null ? null : returnRequestsById.get(returnRequestId);
+                Order order = returnRequest == null ? null : returnOrdersById.get(returnRequest.getOrder().getId());
+                if (returnRequest == null || order == null) {
+                    return QueueItemResponse.from(q);
+                }
+                String buyerName = buyerNameByOrderId.get(order.getId());
+                return QueueItemResponse.fromReturnShipBack(q, returnRequest, order, buyerName);
             }
             if (q.getType() == QueueType.FORM_REVIEW || q.getType() == QueueType.INSPECTION) {
                 UUID formId = parseUuid(q.getRefId());
@@ -394,7 +408,6 @@ public class QueueServiceImpl implements QueueService {
         QueueItem item = queueItemRepository.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.QUEUE_ITEM_NOT_FOUND));
 
-        // Việc thuộc kho khác thì coi như không tồn tại
         if (item.getWarehouse() != null && !item.getWarehouse().getId().equals(warehouse.getId())) {
             throw new AppException(ErrorCode.QUEUE_ITEM_NOT_FOUND);
         }
@@ -428,8 +441,6 @@ public class QueueServiceImpl implements QueueService {
         logPackingTask(moderator, warehouse, item, "RELEASE_TASK");
     }
 
-    // Chỉ việc đóng gói thuộc nhóm lịch sử PACKING; các loại việc khác không ghi ở đây.
-    // Gọi trong transaction của claim/release nên claim thất bại (409) thì không có log
     private void logPackingTask(Account moderator, Warehouse warehouse, QueueItem item, String action) {
         if (item.getType() != QueueType.PACKING || warehouse == null) {
             return;
@@ -461,18 +472,20 @@ public class QueueServiceImpl implements QueueService {
         NotificationTargetType target = switch (type) {
             case FORM_REVIEW, INSPECTION -> NotificationTargetType.CONSIGNMENT_FORM;
             case PACKING -> NotificationTargetType.ORDER;
-            case RETURN -> NotificationTargetType.RETURN_REQUEST;
+            case RETURN, RETURN_SHIP_BACK -> NotificationTargetType.RETURN_REQUEST;
             case WITHDRAWAL -> NotificationTargetType.WITHDRAWAL;
             case ORG_VERIFICATION -> NotificationTargetType.ORGANIZATION;
             case LEGAL_CHANGE -> NotificationTargetType.LEGAL_CHANGE;
             case VIOLATION_REPORT -> NotificationTargetType.VIOLATION_REPORT;
             case DONATION_PICKUP, DONATION_REASSIGN, DONATION_PREP -> NotificationTargetType.DONATION;
+            case RECONSIGN_COUNTER -> NotificationTargetType.CONSIGNMENT_RECEIPT;
         };
         String task = switch (type) {
             case FORM_REVIEW -> "Duyệt yêu cầu ký gửi";
             case INSPECTION -> "Kiểm định món ký gửi";
             case PACKING -> "Đóng gói đơn hàng";
             case RETURN -> "Xử lý yêu cầu trả hàng";
+            case RETURN_SHIP_BACK -> "Tạo vận đơn gửi lại hàng trả";
             case WITHDRAWAL -> "Xử lý yêu cầu rút hàng";
             case ORG_VERIFICATION -> "Xác minh tổ chức";
             case LEGAL_CHANGE -> "Duyệt thay đổi thông tin pháp lý";
@@ -480,6 +493,7 @@ public class QueueServiceImpl implements QueueService {
             case DONATION_PICKUP -> "Bàn giao lượt quyên góp";
             case DONATION_REASSIGN -> "Chuyển lượt quyên góp tạm giữ";
             case DONATION_PREP -> "Chuẩn bị món quyên góp";
+            case RECONSIGN_COUNTER -> "Phản hồi đề xuất giá ký gửi lại";
         };
         List<Account> moderators = warehouse == null
                 ? accountRepository.findByRole(Role.MODERATOR)

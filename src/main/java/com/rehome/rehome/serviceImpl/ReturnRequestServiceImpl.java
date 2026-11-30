@@ -8,6 +8,7 @@ import com.rehome.rehome.entity.enums.NotificationTargetType;
 import com.rehome.rehome.component.AuditLogger;
 import com.rehome.rehome.entity.enums.WarehouseAuditGroup;
 import com.rehome.rehome.client.GhnApi;
+import com.rehome.rehome.client.GhnShippingFeeCalculator;
 import com.rehome.rehome.dto.request.CreateReturnRequestRequest;
 import com.rehome.rehome.dto.request.GhnCreateOrderRequest;
 import com.rehome.rehome.dto.request.GhnOrderItem;
@@ -19,14 +20,17 @@ import com.rehome.rehome.dto.request.StartInspectionRequest;
 import com.rehome.rehome.dto.response.GhnCreateOrderResponse;
 import com.rehome.rehome.dto.response.PageResponse;
 import com.rehome.rehome.dto.response.ReturnRequestResponse;
+import com.rehome.rehome.dto.response.ShipBackQuoteResponse;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.auth.MemberProfile;
+import com.rehome.rehome.entity.enums.InvalidReturnChoice;
 import com.rehome.rehome.entity.enums.OrderStatus;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.service.QueueService;
 import com.rehome.rehome.entity.enums.ReturnPhotoSource;
 import com.rehome.rehome.entity.enums.ReturnRequestStatus;
 import com.rehome.rehome.entity.enums.ReturnedItemAction;
+import com.rehome.rehome.entity.enums.ShipBackStatus;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.Order;
@@ -35,6 +39,7 @@ import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.entity.marketplace.ProductPhoto;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
 import com.rehome.rehome.entity.marketplace.ReturnRequestPhoto;
+import com.rehome.rehome.entity.marketplace.ShippingAddress;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.BadRequestException;
@@ -50,6 +55,7 @@ import com.rehome.rehome.repository.OrderRepository;
 import com.rehome.rehome.repository.ProductPhotoRepository;
 import com.rehome.rehome.repository.ReturnRequestPhotoRepository;
 import com.rehome.rehome.repository.ReturnRequestRepository;
+import com.rehome.rehome.repository.ShippingAddressRepository;
 import com.rehome.rehome.constant.SystemConfigKeys;
 import com.rehome.rehome.service.OrderService;
 import com.rehome.rehome.service.ReturnRequestService;
@@ -91,7 +97,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             ReturnRequestStatus.SHIPPED_BACK,
             ReturnRequestStatus.INSPECTING);
 
-    // Vận đơn chiều trả bị GHN báo thất lạc/hư hỏng/tiêu hủy -> F-136
     private static final List<String> LOST_GHN_STATUSES = List.of("lost", "damage", "scrap");
 
     private final com.rehome.rehome.service.ContentModerationService moderation;
@@ -103,10 +108,18 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     private final DegradedItemCaseRepository degradedItemCaseRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final ProductPhotoRepository productPhotoRepository;
+    private final ShippingAddressRepository shippingAddressRepository;
     private final OrderService orderService;
     private final QueueService queueService;
     private final GhnApi ghnApi;
+    private final GhnShippingFeeCalculator ghnShippingFeeCalculator;
     private final SystemConfigReader systemConfigReader;
+
+    @Value("${app.return.ship-back-fee-deadline-minutes:30}")
+    private int defaultShipBackFeeDeadlineMinutes = SystemConfigKeys.DEFAULT_RETURN_SHIP_BACK_FEE_DEADLINE_MINUTES;
+
+    @Value("${app.return.ship-back-ship-within-days:2}")
+    private int defaultShipBackShipWithinDays = SystemConfigKeys.DEFAULT_RETURN_SHIP_BACK_SHIP_WITHIN_DAYS;
 
     @Value("${ghn.token}")
     private String ghnToken;
@@ -126,7 +139,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     @Value("${ghn.default-package.height-cm}")
     private int defaultPackageHeightCm;
 
-    // return_handover_carrier_days: số ngày Member phải bàn giao hàng trả cho GHN
     private int handoverDeadlineDays() {
         return systemConfigReader.getInt(SystemConfigKeys.RETURN_HANDOVER_CARRIER_DAYS,
                 SystemConfigKeys.DEFAULT_RETURN_HANDOVER_CARRIER_DAYS);
@@ -170,9 +182,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                     "ORDER_NOT_RETURNABLE");
         }
 
-        // Buyer được trả hàng trong 3 ngày kể từ lúc GHN báo giao, kể cả khi đã bấm "Đã nhận
-        // hàng" (đơn COMPLETED) - vì payout người ký gửi giờ giữ lại tới hết hạn đó, không trả
-        // ngay lúc confirm-receipt nữa.
         Instant returnWindowEnd = order.getReturnDeadline() != null
                 ? order.getReturnDeadline()
                 : order.getDeliveredAt().plus(systemConfigReader.getInt(
@@ -194,7 +203,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .order(order)
                 .reason(request.getReason())
                 .status(ReturnRequestStatus.PENDING)
-                // Mốc thật được chốt lại lúc Moderator duyệt và tạo vận đơn trả
                 .handoverDeadline(Instant.now().plus(handoverDeadlineDays(), ChronoUnit.DAYS))
                 .build();
         returnRequestRepository.save(returnRequest);
@@ -268,7 +276,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return toResponseWithPhotos(findOrThrow(id));
     }
 
-    // F-131: duyệt yêu cầu và tạo vận đơn GHN chiều ngược (từ địa chỉ người mua về kho)
     @Override
     @Transactional
     public ReturnRequestResponse approve(UUID id) {
@@ -276,7 +283,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Return request not found"));
 
-        // Đã tạo vận đơn trả trước đó thì trả lại kết quả cũ, không gọi GHN lần nữa
         if (StringUtils.hasText(returnRequest.getGhnReturnTrackingCode())) {
             return toResponseWithPhotos(returnRequest);
         }
@@ -346,15 +352,12 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return toResponseWithPhotos(returnRequest);
     }
 
-    // Yêu cầu trả hàng bị từ chối/hủy mà lúc đó đã quá hạn 3 ngày (autoCompleteDeadline) thì trả
-    // tiền ngay, khỏi chờ job quét định kỳ. Còn trong hạn thì để OrderAutoCompleteServiceImpl xử lý.
     private void payoutIfReturnWindowPassed(Order order, String note) {
         if (order.getAutoCompleteDeadline() != null && Instant.now().isAfter(order.getAutoCompleteDeadline())) {
             orderService.payoutOrder(order.getId(), note);
         }
     }
 
-    // F-068: Member bàn giao hàng cho GHN (webhook GHN cũng tự chuyển trạng thái này khi tài xế lấy hàng)
     @Override
     @Transactional
     public ReturnRequestResponse confirmHandover(String email, UUID id) {
@@ -376,8 +379,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             throw new ConflictException("Yêu cầu trả hàng chưa được duyệt.", "RETURN_NOT_APPROVED");
         }
 
-        // Quá handoverDeadline mà job F-069 chưa kịp quét tới -> hủy ngay tại đây, tránh
-        // cho bàn giao trễ vẫn được chấp nhận trong lúc chờ tới lượt quét định kỳ.
         if (returnRequest.getHandoverDeadline() != null
                 && Instant.now().isAfter(returnRequest.getHandoverDeadline())) {
             returnRequest.setStatus(ReturnRequestStatus.CANCELLED);
@@ -398,8 +399,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return toResponseWithPhotos(returnRequest);
     }
 
-    // API 85: Moderator nhận hàng về kho, ghi nhận đúng sản phẩm gốc/xuống cấp/nghi hàng giả
-    // không, kèm conditionNote bắt buộc; đồng thời chuyển sang INSPECTING nếu chưa.
     @Override
     @Transactional
     public ReturnRequestResponse startInspection(UUID id, StartInspectionRequest request) {
@@ -440,11 +439,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return toResponseWithPhotos(returnRequest);
     }
 
-    // API 88 (F-133): VALID -> hoàn 100% cho người mua, kèm action quyết định hướng xử lý món
-    // hàng (RELIST/RETURN_TO_SELLER/DISCARD); INVALID -> không hoàn tiền, đơn vẫn tính bán, Member
-    // có pickupDeadline ngày để chọn cách nhận lại hàng (F-070) - action không áp dụng cho INVALID.
-    // Hàng bị đánh dấu degraded lúc kiểm (API 85) thì không dùng action - mở DegradedItemCase
-    // (F-036) để Member bán tự quyết định, "không đăng bán lại" (docs/OVERVIEW.md).
     @Override
     @Transactional
     public ReturnRequestResponse resolve(Account moderator, UUID id, ResolveReturnRequestRequest request) {
@@ -493,9 +487,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 orderService.applyReturnedItemAction(returnRequest.getOrder().getId(), action);
             }
         } else {
-            // Chưa đóng (resolvedAt để trống): còn chờ Member nhận lại hàng, hết hạn thì F-071 đóng hộ.
-            // Trả hàng không hợp lệ -> người ký gửi vẫn được trả tiền, và trả ngay lúc kết luận
-            // (không chờ hết hạn 3 ngày, không chờ Member chọn cách nhận lại hàng)
             returnRequest.setStatus(ReturnRequestStatus.INVALID);
             returnRequest.setPickupDeadline(now.plus(
                     systemConfigReader.getInt(SystemConfigKeys.COUNTER_PICKUP_DAYS,
@@ -579,9 +570,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         }
     }
 
-    // F-036: snapshot mức đền đủ (giá bán - hoa hồng áp dụng lúc đặt đơn, KHÔNG trừ thuế - khác
-    // payout thường) ngay lúc mở ca; Member tự chọn FULL_COMPENSATION hay PARTIAL_WITH_ITEM_BACK
-    // sau đó ở API 95, choice/paidAmount để trống tới lúc đó.
     private void openDegradedItemCase(Account moderator, ReturnRequest returnRequest) {
         OrderItem item = orderItemRepository
                 .findAllByOrder_IdWithProductOrderByIdAsc(returnRequest.getOrder().getId())
@@ -612,7 +600,68 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 item.getProduct().getId());
     }
 
-    // F-070: Member chọn gửi lại (tự trả phí) hoặc đến kho nhận hàng trả không hợp lệ
+    private int shipBackFeeDeadlineMinutes() {
+        int configured = systemConfigReader.getInt(
+                SystemConfigKeys.RETURN_SHIP_BACK_FEE_DEADLINE_MINUTES, defaultShipBackFeeDeadlineMinutes);
+        return configured > 0 ? configured : defaultShipBackFeeDeadlineMinutes;
+    }
+
+    private int shipBackShipWithinDays() {
+        int configured = systemConfigReader.getInt(
+                SystemConfigKeys.RETURN_SHIP_BACK_SHIP_WITHIN_DAYS, defaultShipBackShipWithinDays);
+        return configured > 0 ? configured : defaultShipBackShipWithinDays;
+    }
+
+    private int counterPickupDays() {
+        int configured = systemConfigReader.getInt(
+                SystemConfigKeys.COUNTER_PICKUP_DAYS, SystemConfigKeys.DEFAULT_COUNTER_PICKUP_DAYS);
+        return configured > 0 ? configured : SystemConfigKeys.DEFAULT_COUNTER_PICKUP_DAYS;
+    }
+
+    @Override
+    public ShipBackQuoteResponse getShipBackQuote(String email, UUID id, UUID addressId) {
+
+        Account buyer = accountRepository.findByEmail(email)
+                .orElseThrow(() -> new IllegalArgumentException("Account không tồn tại"));
+
+        ReturnRequest returnRequest = findOrThrow(id);
+
+        if (!returnRequest.getOrder().getBuyer().getId().equals(buyer.getId())) {
+            throw new ForbiddenException("Bạn không có quyền xem yêu cầu trả hàng này.");
+        }
+
+        assertInvalidChoiceChangeable(returnRequest);
+        if (returnRequest.getShipBackStatus() == ShipBackStatus.FAILED) {
+            throw new ConflictException(
+                    "Đã gửi lại không thành công một lần, vui lòng đến kho nhận hàng.",
+                    "RETURN_SHIP_BACK_NOT_ALLOWED");
+        }
+
+        UUID effectiveAddressId = addressId;
+        if (effectiveAddressId == null && returnRequest.getOrder().getShippingAddress() != null) {
+            effectiveAddressId = returnRequest.getOrder().getShippingAddress().getId();
+        }
+        if (effectiveAddressId == null) {
+            throw new BadRequestException("addressId là bắt buộc.");
+        }
+
+        ShippingAddress address = requireBuyerAddress(buyer, effectiveAddressId);
+        Warehouse warehouse = returnRequest.getOrder().getWarehouse();
+        BigDecimal fee = ghnShippingFeeCalculator.calculate(warehouse, address);
+
+        return ShipBackQuoteResponse.builder()
+                .fee(fee)
+                .addressId(address.getId().toString())
+                .recipientName(address.getRecipientName())
+                .phone(address.getPhone())
+                .addressDetail(address.getAddressDetail())
+                .wardName(address.getWardName())
+                .provinceName(address.getProvinceName())
+                .warehouseName(warehouse != null ? warehouse.getName() : null)
+                .feeDeadlineMinutes(shipBackFeeDeadlineMinutes())
+                .build();
+    }
+
     @Override
     @Transactional
     public ReturnRequestResponse chooseInvalidReturn(String email, UUID id, InvalidReturnChoiceRequest request) {
@@ -624,27 +673,93 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         Account buyer = accountRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("Account không tồn tại"));
 
-        ReturnRequest returnRequest = findOrThrow(id);
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
+                .orElseGet(() -> findOrThrow(id));
 
         if (!returnRequest.getOrder().getBuyer().getId().equals(buyer.getId())) {
             throw new ForbiddenException("Bạn không có quyền cập nhật yêu cầu trả hàng này.");
         }
 
+        assertInvalidChoiceChangeable(returnRequest);
+
+        if (request.getChoice() == InvalidReturnChoice.SHIP_BACK) {
+            if (returnRequest.getShipBackStatus() == ShipBackStatus.FAILED) {
+                throw new ConflictException(
+                        "Đã gửi lại không thành công một lần, vui lòng đến kho nhận hàng.",
+                        "RETURN_SHIP_BACK_NOT_ALLOWED");
+            }
+            if (request.getAddressId() == null) {
+                throw new BadRequestException("addressId là bắt buộc khi chọn SHIP_BACK.");
+            }
+            ShippingAddress address = requireBuyerAddress(buyer, request.getAddressId());
+            BigDecimal fee = ghnShippingFeeCalculator.calculate(returnRequest.getOrder().getWarehouse(), address);
+
+            clearUnpaidShipBackFields(returnRequest);
+            returnRequest.setInvalidReturnChoice(InvalidReturnChoice.SHIP_BACK);
+            returnRequest.setShipBackStatus(ShipBackStatus.AWAITING_PAYMENT);
+            returnRequest.setShipBackFee(fee);
+            returnRequest.setShipBackFeeDeadline(
+                    Instant.now().plus(shipBackFeeDeadlineMinutes(), ChronoUnit.MINUTES));
+            returnRequest.setShipBackAddressId(address.getId());
+            returnRequest.setShipBackRecipientName(address.getRecipientName());
+            returnRequest.setShipBackPhone(address.getPhone());
+            returnRequest.setShipBackAddressDetail(address.getAddressDetail());
+            returnRequest.setShipBackWardName(address.getWardName());
+            returnRequest.setShipBackProvinceName(address.getProvinceName());
+        } else {
+            if (returnRequest.getShipBackStatus() == ShipBackStatus.AWAITING_PAYMENT) {
+                clearUnpaidShipBackFields(returnRequest);
+            }
+            returnRequest.setInvalidReturnChoice(InvalidReturnChoice.WAREHOUSE_PICKUP);
+        }
+
+        returnRequestRepository.save(returnRequest);
+
+        return toResponseWithPhotos(returnRequest);
+    }
+
+    private void assertInvalidChoiceChangeable(ReturnRequest returnRequest) {
         if (returnRequest.getStatus() != ReturnRequestStatus.INVALID) {
             throw new ConflictException(
                     "Chỉ chọn cách nhận lại hàng khi yêu cầu bị kết luận không hợp lệ.",
                     "RETURN_NOT_INVALID");
         }
-
+        ShipBackStatus shipBack = returnRequest.getShipBackStatus();
+        if (shipBack == ShipBackStatus.PAID || shipBack == ShipBackStatus.SHIPPING) {
+            throw new ConflictException(
+                    "Đã trả phí gửi lại, không thể đổi lựa chọn.", "RETURN_SHIP_BACK_IN_PROGRESS");
+        }
+        if (shipBack == ShipBackStatus.DELIVERED || returnRequest.getPickedUpAt() != null) {
+            throw new ConflictException("Người mua đã nhận lại hàng.", "RETURN_ALREADY_RESOLVED");
+        }
         if (returnRequest.getPickupDeadline() != null
                 && Instant.now().isAfter(returnRequest.getPickupDeadline())) {
             throw new ConflictException("Đã quá hạn nhận lại hàng trả.", "RETURN_PICKUP_EXPIRED");
         }
+        if (returnRequest.getResolvedAt() != null) {
+            throw new ConflictException("Yêu cầu trả hàng đã được xử lý xong.", "RETURN_ALREADY_RESOLVED");
+        }
+    }
 
-        returnRequest.setInvalidReturnChoice(request.getChoice());
-        returnRequestRepository.save(returnRequest);
+    private ShippingAddress requireBuyerAddress(Account buyer, UUID addressId) {
+        return shippingAddressRepository.findById(addressId)
+                .filter(a -> a.getMember().getId().equals(buyer.getId()))
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy địa chỉ nhận hàng."));
+    }
 
-        return toResponseWithPhotos(returnRequest);
+    static void clearUnpaidShipBackFields(ReturnRequest returnRequest) {
+        returnRequest.setShipBackStatus(null);
+        returnRequest.setShipBackFee(null);
+        returnRequest.setShipBackFeeDeadline(null);
+        returnRequest.setShipBackAddressId(null);
+        returnRequest.setShipBackRecipientName(null);
+        returnRequest.setShipBackPhone(null);
+        returnRequest.setShipBackAddressDetail(null);
+        returnRequest.setShipBackWardName(null);
+        returnRequest.setShipBackProvinceName(null);
+        returnRequest.setShipBackPaymentMethod(null);
+        returnRequest.setShipBackVnpTxnRef(null);
+        returnRequest.setShipBackVnpCreateDate(null);
     }
 
     @Override
@@ -656,7 +771,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .orElse(null);
 
         if (returnRequest == null) {
-            return false;
+            return applyShipBackGhnStatus(ghnReturnTrackingCode, ghnStatus);
         }
 
         String status = ghnStatus == null ? "" : ghnStatus.toLowerCase(Locale.ROOT);
@@ -666,13 +781,11 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             returnRequestRepository.save(returnRequest);
 
         } else if ("delivered".equals(status) && returnRequest.getStatus() == ReturnRequestStatus.SHIPPED_BACK) {
-            // Vận đơn trả đã về tới kho - chuyển sang chờ Moderator kiểm hàng
             returnRequest.setStatus(ReturnRequestStatus.INSPECTING);
             returnRequestRepository.save(returnRequest);
 
         } else if (LOST_GHN_STATUSES.contains(status)
                 && OPEN_STATUSES.contains(returnRequest.getStatus())) {
-            // F-136: hàng trả thất lạc - người mua không phải chịu, hoàn 100%
             markLost(returnRequest, StringUtils.hasText(reason) ? reason : status);
 
             log.info(">>>> Hang tra that lac, da hoan tien: returnRequestId={}, ghnStatus={}",
@@ -682,7 +795,49 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return true;
     }
 
-    // API 89 (F-136): Moderator tự tay đánh dấu thất lạc khi webhook GHN không về kịp hoặc không về
+    private boolean applyShipBackGhnStatus(String trackingCode, String ghnStatus) {
+        ReturnRequest returnRequest = returnRequestRepository
+                .findByShipBackTrackingCode(trackingCode)
+                .orElse(null);
+        if (returnRequest == null) {
+            return false;
+        }
+
+        if (returnRequest.getStatus() != ReturnRequestStatus.INVALID
+                || returnRequest.getShipBackStatus() != ShipBackStatus.SHIPPING) {
+            return true;
+        }
+
+        String status = ghnStatus == null ? "" : ghnStatus.trim().toLowerCase(Locale.ROOT);
+        Instant now = Instant.now();
+
+        if ("delivered".equals(status)) {
+            returnRequest.setShipBackStatus(ShipBackStatus.DELIVERED);
+            returnRequest.setShipBackDeliveredAt(now);
+            returnRequest.setResolvedAt(now);
+            returnRequest.setResolutionNote("Đã gửi lại hàng cho người mua");
+            returnRequestRepository.save(returnRequest);
+
+            businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
+                    "Đã giao lại hàng trả",
+                    "hàng trả đã được giao lại thành công · Mã GHN " + trackingCode + ".");
+
+        } else if ("returned".equals(status) || "return".equals(status)) {
+            returnRequest.setShipBackStatus(ShipBackStatus.FAILED);
+            returnRequest.setShipBackFailedAt(now);
+            returnRequest.setInvalidReturnChoice(InvalidReturnChoice.WAREHOUSE_PICKUP);
+            returnRequest.setPickupDeadline(now.plus(counterPickupDays(), ChronoUnit.DAYS));
+            returnRequestRepository.save(returnRequest);
+
+            businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
+                    "Giao lại hàng trả không thành công",
+                    "hàng đã hoàn về kho. Vui lòng đến kho nhận lại trước hạn "
+                            + NotificationFormatting.deadline(returnRequest.getPickupDeadline()) + ".");
+        }
+
+        return true;
+    }
+
     @Override
     @Transactional
     public ReturnRequestResponse markLost(UUID id, MarkLostRequest request) {
@@ -707,9 +862,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return toResponseWithPhotos(returnRequest);
     }
 
-    // F-136: hàng trả thất lạc trên đường về kho - rủi ro thuộc nền tảng/vận chuyển, không phải
-    // người mua, nên hoàn 100% dù hàng chưa về kho và chưa qua kiểm. Dùng chung cho cả webhook
-    // GHN tự báo lẫn Moderator tự tay đánh dấu (API 89).
     private void markLost(ReturnRequest returnRequest, String note) {
         returnRequest.setStatus(ReturnRequestStatus.LOST);
         returnRequest.setResolutionNote(note);
@@ -724,7 +876,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 "đã hoàn " + returnRequest.getOrder().getTotalAmount() + "đ do hàng trả thất lạc.");
     }
 
-    // Vận đơn chiều ngược: lấy hàng tại địa chỉ người mua, giao về kho đã bán món hàng
     private GhnCreateOrderRequest buildReturnShipmentRequest(ReturnRequest returnRequest, List<OrderItem> items) {
         Order order = returnRequest.getOrder();
         Warehouse warehouse = order.getWarehouse();
@@ -739,9 +890,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .toList();
 
         return GhnCreateOrderRequest.builder()
-                // UUID của return request, không phải orderNo: cùng lý do với OrderServiceImpl
-                // (orderNo đếm theo DB local, có thể trùng lại số cũ sau reset/seed còn lịch sử
-                // client_order_code bên GHN sandbox thì không bao giờ mất).
                 .clientOrderCode("RT-" + returnRequest.getId())
                 .fromName(order.getShippingRecipientName())
                 .fromPhone(order.getShippingPhone())
@@ -882,6 +1030,28 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .refundAmount(order.getRefundAmount())
                 .createdAt(returnRequest.getCreatedAt())
                 .resolvedAt(returnRequest.getResolvedAt())
+                .pickedUpAt(returnRequest.getPickedUpAt())
+                .shipBackStatus(returnRequest.getShipBackStatus() != null
+                        ? returnRequest.getShipBackStatus().name() : null)
+                .shipBackFee(returnRequest.getShipBackFee())
+                .shipBackFeeDeadline(returnRequest.getShipBackPaidAt() == null
+                        ? returnRequest.getShipBackFeeDeadline() : null)
+                .shipBackPaidAt(returnRequest.getShipBackPaidAt())
+                .shipBackPaymentMethod(returnRequest.getShipBackPaymentMethod() != null
+                        ? returnRequest.getShipBackPaymentMethod().name() : null)
+                .shipBackShipDeadline(returnRequest.getShipBackPaidAt() != null
+                        ? returnRequest.getShipBackPaidAt().plus(shipBackShipWithinDays(), ChronoUnit.DAYS) : null)
+                .shipBackTrackingCode(returnRequest.getShipBackTrackingCode())
+                .shipBackShippedAt(returnRequest.getShipBackShippedAt())
+                .shipBackDeliveredAt(returnRequest.getShipBackDeliveredAt())
+                .shipBackFailedAt(returnRequest.getShipBackFailedAt())
+                .shipBackAddressId(returnRequest.getShipBackAddressId() != null
+                        ? returnRequest.getShipBackAddressId().toString() : null)
+                .shipBackRecipientName(returnRequest.getShipBackRecipientName())
+                .shipBackPhone(returnRequest.getShipBackPhone())
+                .shipBackAddressDetail(returnRequest.getShipBackAddressDetail())
+                .shipBackWardName(returnRequest.getShipBackWardName())
+                .shipBackProvinceName(returnRequest.getShipBackProvinceName())
                 .buyerName(buyerName)
                 .buyerPhone(order.getShippingPhone())
                 .sellerName(sellerName)

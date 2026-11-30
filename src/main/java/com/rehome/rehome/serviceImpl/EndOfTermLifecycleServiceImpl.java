@@ -1,14 +1,27 @@
 package com.rehome.rehome.serviceImpl;
 
+import com.rehome.rehome.component.BusinessNotifications;
+import com.rehome.rehome.constant.SystemConfigKeys;
+import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.EndOfTermChoice;
+import com.rehome.rehome.entity.enums.NotificationType;
 import com.rehome.rehome.entity.enums.ProductStatus;
+import com.rehome.rehome.entity.enums.ReConsignNegotiationAction;
+import com.rehome.rehome.entity.enums.ReConsignStatus;
+import com.rehome.rehome.entity.enums.Role;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
 import com.rehome.rehome.entity.marketplace.Product;
+import com.rehome.rehome.entity.marketplace.ReConsignNegotiationHistory;
+import com.rehome.rehome.repository.AccountRepository;
+import com.rehome.rehome.repository.ConsignmentReceiptRepository;
 import com.rehome.rehome.repository.EndOfTermDecisionRepository;
 import com.rehome.rehome.repository.ProductRepository;
+import com.rehome.rehome.repository.ReConsignNegotiationHistoryRepository;
 import com.rehome.rehome.service.EndOfTermDecisionService;
 import com.rehome.rehome.service.EndOfTermLifecycleService;
+import com.rehome.rehome.service.SystemConfigReader;
+import com.rehome.rehome.util.NotificationFormatting;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,8 +33,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-// Điều 8 hợp đồng: kỳ ký gửi tự chạy mà không cần ai bấm gì - hết kỳ thì sang kỳ, hết 90 ngày
-// thì gỡ khỏi sàn và mở quyết định cho Member, TAKE_BACK không đến lấy quá hạn thì vô thừa nhận
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -30,8 +41,12 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
     private final ProductRepository productRepository;
     private final EndOfTermDecisionRepository endOfTermDecisionRepository;
     private final EndOfTermDecisionService endOfTermDecisionService;
+    private final ConsignmentReceiptRepository consignmentReceiptRepository;
+    private final AccountRepository accountRepository;
+    private final BusinessNotifications businessNotifications;
+    private final SystemConfigReader systemConfigReader;
+    private final ReConsignNegotiationHistoryRepository negotiationHistoryRepository;
 
-    // Điều 8.3: 30 ngày kể từ lúc chọn TAKE_BACK để đến kho nhận hàng, quá hạn thì vô thừa nhận
     @Value("${app.end-of-term.take-back-pickup-deadline-days}")
     private long takeBackPickupDeadlineDays;
 
@@ -43,10 +58,11 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
         advanceTerms(now);
         openEndOfTermDecisions(now);
         markUnclaimedForOverdueTakeBack(now);
+        remindReConsignProposals(now);
+        expireReConsignProposals(now);
+        flagOverdueReConsignCounterOffers(now);
     }
 
-    // F-029 (Điều 8): mỗi kỳ dài termLengthDays (snapshot trên biên nhận); còn kỳ để lên thì tăng
-    // currentTerm và dời lại termStartedAt, mốc tính cửa sổ rút hàng miễn phí 7 ngày đầu mỗi kỳ
     private void advanceTerms(Instant now) {
         for (Product product : productRepository.findOnSaleNotYetFinalTerm()) {
             ConsignmentReceipt receipt = product.getConsignmentReceipt();
@@ -64,8 +80,6 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
         }
     }
 
-    // Điều 8.1: hết 90 ngày (kỳ cuối, endOfTermDeadline đã tính sẵn lúc nhập kho/ký gửi lại) ->
-    // gỡ khỏi sàn ngay, mở EndOfTermDecision cho Member chọn TAKE_BACK/RE_CONSIGN trong 30 ngày
     private void openEndOfTermDecisions(Instant now) {
         for (Product product : productRepository
                 .findAllByStatusAndEndOfTermDeadlineBefore(ProductStatus.ON_SALE, now)) {
@@ -78,8 +92,6 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
         }
     }
 
-    // Điều 8.3: Member đã chọn TAKE_BACK nhưng quá takeBackPickupDeadlineDays kể từ ngày quyết
-    // định vẫn chưa đến kho nhận hàng (takenBackAt null) -> coi như từ bỏ quyền sở hữu
     private void markUnclaimedForOverdueTakeBack(Instant now) {
         Instant cutoff = now.minus(takeBackPickupDeadlineDays, ChronoUnit.DAYS);
 
@@ -93,6 +105,87 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
 
             log.info(">>>> Qua han den kho nhan hang sau TAKE_BACK, danh dau vo thua nhan: productId={}",
                     product.getId());
+        }
+    }
+
+    private void remindReConsignProposals(Instant now) {
+        Instant reminderBefore = now.plus(1, ChronoUnit.DAYS);
+
+        for (EndOfTermDecision decision : endOfTermDecisionRepository
+                .findDueForProposalReminder(now, reminderBefore)) {
+            Product product = decision.getProduct();
+
+            businessNotifications.product(product, NotificationType.TERM_EXPIRY,
+                    "Sắp hết hạn xác nhận giá ký gửi lại",
+                    "vui lòng xác nhận hoặc đề xuất lại trước hạn "
+                            + NotificationFormatting.deadline(decision.getProposalDeadline()) + ".");
+
+            decision.setProposalReminderSentAt(now);
+            endOfTermDecisionRepository.save(decision);
+
+            log.info(">>>> Da nhac Member sap het han xac nhan gia ky gui lai: decisionId={}", decision.getId());
+        }
+    }
+
+    private void expireReConsignProposals(Instant now) {
+        for (EndOfTermDecision decision : endOfTermDecisionRepository
+                .findAllByReConsignStatusAndProposalDeadlineBefore(ReConsignStatus.PROPOSED, now)) {
+            Product product = decision.getProduct();
+            ConsignmentReceipt draft = decision.getNewReceipt();
+
+            if (draft != null) {
+                draft.setStatus(com.rehome.rehome.entity.enums.ReceiptStatus.VOIDED);
+                draft.setVoidReason("Quá hạn xác nhận đề xuất giá ký gửi lại");
+                draft.setVoidedAt(now);
+                consignmentReceiptRepository.save(draft);
+            }
+
+            decision.setReConsignStatus(ReConsignStatus.EXPIRED);
+            decision.setDeclinedAt(now);
+            decision.setDecision(EndOfTermChoice.TAKE_BACK);
+            decision.setDecidedAt(now);
+            endOfTermDecisionRepository.save(decision);
+
+            negotiationHistoryRepository.save(ReConsignNegotiationHistory.builder()
+                    .decision(decision)
+                    .actor(Role.MODERATOR)
+                    .action(ReConsignNegotiationAction.EXPIRE)
+                    .note("Quá hạn xác nhận đề xuất giá ký gửi lại")
+                    .build());
+
+            product.setStatus(ProductStatus.WITHDRAWN);
+            productRepository.save(product);
+
+            businessNotifications.product(product, NotificationType.TERM_EXPIRY,
+                    "Đã chuyển sang nhận lại hàng",
+                    "bạn đã không xác nhận đề xuất giá ký gửi lại đúng hạn, vui lòng đến kho nhận lại hàng.");
+            notifyWarehouseModerators(product, "Hết hạn xác nhận giá ký gửi lại",
+                    "Món \"" + product.getName() + "\" chuyển sang nhận lại do Member không phản hồi đúng hạn.");
+
+            log.info(">>>> Qua han xac nhan gia ky gui lai, chuyen TAKE_BACK: decisionId={}, productId={}",
+                    decision.getId(), product.getId());
+        }
+    }
+
+    private void flagOverdueReConsignCounterOffers(Instant now) {
+        int responseDays = systemConfigReader.getInt(SystemConfigKeys.RE_CONSIGN_MODERATOR_RESPONSE_DAYS,
+                SystemConfigKeys.DEFAULT_RE_CONSIGN_MODERATOR_RESPONSE_DAYS);
+        Instant cutoff = now.minus(responseDays, ChronoUnit.DAYS);
+
+        List<EndOfTermDecision> overdue = endOfTermDecisionRepository
+                .findAllByReConsignStatusAndCounteredAtBefore(ReConsignStatus.COUNTER_OFFERED, cutoff);
+
+        for (EndOfTermDecision decision : overdue) {
+            log.warn(">>>> COUNTER_OFFERED qua han phan hoi cua Moderator: decisionId={}, productId={}, counteredAt={}",
+                    decision.getId(), decision.getProduct().getId(), decision.getCounteredAt());
+        }
+    }
+
+    private void notifyWarehouseModerators(Product product, String title, String message) {
+        if (product.getWarehouse() == null) return;
+        for (Account moderator : accountRepository
+                .findByRoleAndWarehouse_Id(Role.MODERATOR, product.getWarehouse().getId())) {
+            businessNotifications.withoutTarget(moderator, NotificationType.QUEUE_TASK, title, message);
         }
     }
 }

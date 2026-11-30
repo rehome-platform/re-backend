@@ -1,6 +1,7 @@
 package com.rehome.rehome.serviceImpl;
 
 import com.rehome.rehome.client.GhnShippingFeeCalculator;
+import com.rehome.rehome.client.ShippingFeeMemo;
 import com.rehome.rehome.dto.request.AddCartItemRequest;
 import com.rehome.rehome.dto.response.CartItemDetailResponse;
 import com.rehome.rehome.dto.response.CartItemResponse;
@@ -71,8 +72,6 @@ public class CartServiceImpl implements CartService {
             throw new ConflictException("Sản phẩm không còn để bán.", "PRODUCT_NOT_AVAILABLE");
         }
 
-        // Chặn ngay ở cửa vào giỏ, nên getCart/checkout-preview không cần thêm lý do mới:
-        // món của chính mình không bao giờ vào được giỏ (quyền sở hữu không chuyển tay).
         if (product.getMember().getId().equals(member.getId())) {
             throw new ConflictException(
                     "Bạn không thể mua món do chính mình ký gửi.", "CANNOT_BUY_OWN_PRODUCT");
@@ -235,15 +234,13 @@ public class CartServiceImpl implements CartService {
             availableProducts.add(product);
         }
 
-        // Mỗi sản phẩm là 1 đơn riêng (giống Shopee), kể cả khi nhiều món cùng kho -
-        // preview này phải khớp với cách createOrders thật sự tách đơn.
         List<CheckoutPreviewOrderResponse> orders = new ArrayList<>();
+        ShippingFeeMemo shippingFees = new ShippingFeeMemo(ghnShippingFeeCalculator);
         for (Product product : availableProducts) {
             Warehouse warehouse = product.getWarehouse();
             BigDecimal subtotal = product.getCurrentPrice();
 
-            BigDecimal shippingFee = ghnShippingFeeCalculator.calculate(
-                    warehouse, shippingAddress.getWardName(), shippingAddress.getProvinceName());
+            BigDecimal shippingFee = shippingFees.calculate(warehouse, shippingAddress);
 
             orders.add(CheckoutPreviewOrderResponse.builder()
                     .warehouseId(warehouse.getId().toString())

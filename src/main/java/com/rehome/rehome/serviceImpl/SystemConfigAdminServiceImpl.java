@@ -13,6 +13,7 @@ import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.repository.SystemConfigRepository;
 import com.rehome.rehome.service.SystemConfigAdminService;
+import com.rehome.rehome.service.SystemConfigReader;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +32,7 @@ public class SystemConfigAdminServiceImpl implements SystemConfigAdminService {
     private final SystemConfigRepository systemConfigRepository;
     private final AuditLogger auditLogger;
     private final ObjectMapper objectMapper;
+    private final SystemConfigReader systemConfigReader;
 
     @Override
     @Transactional(readOnly = true)
@@ -38,7 +40,6 @@ public class SystemConfigAdminServiceImpl implements SystemConfigAdminService {
         Map<String, SystemConfig> stored = systemConfigRepository.findAll().stream()
                 .collect(Collectors.toMap(SystemConfig::getKey, Function.identity(), (a, b) -> a));
 
-        // Chỉ liệt kê key trong catalog (Admin được chỉnh), không lộ các key nội bộ như force_payout_failure
         return SystemConfigCatalog.defaults().entrySet().stream()
                 .map(e -> SystemConfigItemResponse.of(
                         SystemConfigCatalog.find(e.getKey()).orElseThrow(),
@@ -55,7 +56,6 @@ public class SystemConfigAdminServiceImpl implements SystemConfigAdminService {
 
         String newValue = normalize(spec, rawValue);
 
-        // Key chưa có dòng trong DB thì đang chạy bằng giá trị mặc định trong code: tạo dòng mới
         Optional<SystemConfig> existing = systemConfigRepository.findByKey(key);
         String oldValue = existing.map(SystemConfig::getValue).orElse(null);
 
@@ -63,6 +63,7 @@ public class SystemConfigAdminServiceImpl implements SystemConfigAdminService {
         config.setValue(newValue);
         config.setUpdatedBy(admin);
         SystemConfig saved = systemConfigRepository.save(config);
+        systemConfigReader.evict(key);
 
         ObjectNode detail = objectMapper.createObjectNode();
         detail.putObject("before").put("value", oldValue);
@@ -72,7 +73,6 @@ public class SystemConfigAdminServiceImpl implements SystemConfigAdminService {
         return SystemConfigResponse.from(saved);
     }
 
-    // Trả về chuỗi chuẩn hóa để lưu; sai kiểu hoặc ngoài khoảng cho phép thì 422
     private String normalize(Spec spec, String raw) {
         if (raw == null || raw.isBlank()) {
             throw new AppException(ErrorCode.CONFIG_VALUE_INVALID);

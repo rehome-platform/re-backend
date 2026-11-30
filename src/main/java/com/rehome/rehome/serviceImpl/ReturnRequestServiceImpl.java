@@ -272,8 +272,10 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     }
 
     @Override
-    public ReturnRequestResponse getDetailForModerator(UUID id) {
-        return toResponseWithPhotos(findOrThrow(id));
+    public ReturnRequestResponse getDetailForModerator(Account moderator, UUID id) {
+        ReturnRequest item = findOrThrow(id);
+        requireReturnWarehouse(moderator, item);
+        return toResponseWithPhotos(item);
     }
 
     @Override
@@ -325,13 +327,15 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
     @Override
     @Transactional
-    public ReturnRequestResponse reject(UUID id, RejectReturnRequestRequest request) {
+    public ReturnRequestResponse reject(Account moderator, UUID id, RejectReturnRequestRequest request) {
 
         if (request == null || !StringUtils.hasText(request.getReason())) {
             throw new BadRequestException("reason là bắt buộc.");
         }
 
-        ReturnRequest returnRequest = findOrThrow(id);
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
+        requireReturnWarehouse(moderator, returnRequest);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.PENDING) {
             throw new ConflictException("Yêu cầu trả hàng không ở trạng thái chờ duyệt.", "RETURN_NOT_PENDING");
@@ -401,13 +405,15 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
     @Override
     @Transactional
-    public ReturnRequestResponse startInspection(UUID id, StartInspectionRequest request) {
+    public ReturnRequestResponse startInspection(Account moderator, UUID id, StartInspectionRequest request) {
 
         if (request == null || !StringUtils.hasText(request.getConditionNote())) {
             throw new BadRequestException("conditionNote là bắt buộc.");
         }
 
-        ReturnRequest returnRequest = findOrThrow(id);
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
+        requireReturnWarehouse(moderator, returnRequest);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.INSPECTING
                 && returnRequest.getStatus() != ReturnRequestStatus.SHIPPED_BACK) {
@@ -451,6 +457,8 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Return request not found"));
+
+        requireReturnWarehouse(moderator, returnRequest);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.INSPECTING) {
             throw new ConflictException("Chưa kiểm tra hàng trả về.", "RETURN_NOT_INSPECTING");
@@ -519,6 +527,8 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     private void requireReturnWarehouse(Account moderator, ReturnRequest request) {
         if (moderator == null || moderator.getRole() != com.rehome.rehome.entity.enums.Role.MODERATOR
                 || moderator.getWarehouse() == null
+                || moderator.getWarehouse().getId() == null || request.getOrder() == null
+                || request.getOrder().getWarehouse() == null
                 || !moderator.getWarehouse().getId().equals(request.getOrder().getWarehouse().getId())) {
             throw new ForbiddenException("Only the assigned warehouse moderator can handle this return.");
         }
@@ -840,13 +850,15 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
     @Override
     @Transactional
-    public ReturnRequestResponse markLost(UUID id, MarkLostRequest request) {
+    public ReturnRequestResponse markLost(Account moderator, UUID id, MarkLostRequest request) {
 
         if (request == null || !StringUtils.hasText(request.getNote())) {
             throw new BadRequestException("note là bắt buộc.");
         }
 
-        ReturnRequest returnRequest = findOrThrow(id);
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
+        requireReturnWarehouse(moderator, returnRequest);
 
         if (returnRequest.getStatus() == ReturnRequestStatus.LOST) {
             return toResponseWithPhotos(returnRequest);

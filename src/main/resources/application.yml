@@ -121,6 +121,7 @@ app:
     provider: ${STORAGE_PROVIDER:local}
     local-dir: ${STORAGE_LOCAL_DIR:uploads}
     public-base-url: ${STORAGE_PUBLIC_BASE_URL:http://localhost:8080/files}
+    public-file-base-url: ${PUBLIC_FILE_BASE_URL:}
     # Giới hạn ở tầng service, nên <= spring.servlet.multipart.max-file-size
     max-file-size-bytes: ${STORAGE_MAX_FILE_SIZE_BYTES:10485760}
     max-files-per-request: ${STORAGE_MAX_FILES_PER_REQUEST:10}

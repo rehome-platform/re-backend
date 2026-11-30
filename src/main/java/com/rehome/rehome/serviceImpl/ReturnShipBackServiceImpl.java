@@ -460,7 +460,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
             throw new ConflictException("Yêu cầu trả hàng không ở trạng thái không hợp lệ.", "RETURN_NOT_INVALID");
         }
         if (StringUtils.hasText(returnRequest.getShipBackTrackingCode())) {
-            return returnRequestService.getDetailForModerator(returnRequestId);
+            return returnRequestService.getDetailForModerator(moderator, returnRequestId);
         }
         boolean prepaid = returnRequest.getShipBackStatus() == ShipBackStatus.PAID;
         if (!prepaid && !allowRecipientFee) {
@@ -521,7 +521,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 "đã gửi lại hàng qua GHN · Mã vận đơn: " + trackingCode + "."
                         + (prepaid ? "" : " Vui lòng thanh toán cước vận chuyển trực tiếp cho GHN khi nhận hàng."));
 
-        return returnRequestService.getDetailForModerator(returnRequestId);
+        return returnRequestService.getDetailForModerator(moderator, returnRequestId);
     }
 
     private void requireReturnWarehouse(Account moderator, ReturnRequest request) {

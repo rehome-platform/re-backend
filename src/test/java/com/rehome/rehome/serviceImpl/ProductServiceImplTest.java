@@ -77,6 +77,7 @@ import org.springframework.data.domain.PageRequest;
 @MockitoSettings(strictness = Strictness.LENIENT)
 @SuppressWarnings({"unchecked", "rawtypes"})
 class ProductServiceImplTest {
+    @Mock private com.rehome.rehome.repository.ReConsignNegotiationHistoryRepository negotiationHistoryRepository;
     @Mock com.rehome.rehome.component.ProductListCache productListCache;
     @Mock ReturnRequestRepository returnRequestRepository;
 

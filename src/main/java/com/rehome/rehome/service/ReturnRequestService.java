@@ -23,18 +23,18 @@ public interface ReturnRequestService {
 
     PageResponse<ReturnRequestResponse> getQueue(Account moderator, String status, int page, int size);
 
-    ReturnRequestResponse getDetailForModerator(UUID id);
+    ReturnRequestResponse getDetailForModerator(Account moderator, UUID id);
 
     ReturnRequestResponse approve(UUID id);
     ReturnRequestResponse approve(Account moderator, UUID id);
     ReturnRequestResponse applyItemAction(Account moderator, UUID id,
             com.rehome.rehome.dto.request.ApplyReturnItemActionRequest request);
 
-    ReturnRequestResponse reject(UUID id, RejectReturnRequestRequest request);
+    ReturnRequestResponse reject(Account moderator, UUID id, RejectReturnRequestRequest request);
 
     ReturnRequestResponse confirmHandover(String email, UUID id);
 
-    ReturnRequestResponse startInspection(UUID id, StartInspectionRequest request);
+    ReturnRequestResponse startInspection(Account moderator, UUID id, StartInspectionRequest request);
 
     ReturnRequestResponse resolve(Account moderator, UUID id, ResolveReturnRequestRequest request);
 
@@ -44,5 +44,5 @@ public interface ReturnRequestService {
 
     boolean applyGhnReturnStatus(String ghnReturnTrackingCode, String ghnStatus, String reason);
 
-    ReturnRequestResponse markLost(UUID id, MarkLostRequest request);
+    ReturnRequestResponse markLost(Account moderator, UUID id, MarkLostRequest request);
 }

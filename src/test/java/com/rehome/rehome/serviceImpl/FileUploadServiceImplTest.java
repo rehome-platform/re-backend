@@ -6,6 +6,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +17,8 @@ import com.rehome.rehome.entity.enums.UploadFolder;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.service.FileStorageService;
+import com.rehome.rehome.service.ProductImageValidator;
+import com.rehome.rehome.client.GeminiProductImageClient.ImageKind;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,11 +39,14 @@ class FileUploadServiceImplTest {
     @Mock
     private FileStorageService fileStorageService;
 
+    @Mock
+    private ProductImageValidator productImageValidator;
+
     private FileUploadServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new FileUploadServiceImpl(fileStorageService, MAX_SIZE, MAX_FILES);
+        service = new FileUploadServiceImpl(fileStorageService, productImageValidator, MAX_SIZE, MAX_FILES);
     }
 
     // ------------------------------------------------------------------
@@ -100,6 +108,9 @@ class FileUploadServiceImplTest {
         assertThat(response.getOriginalFileName()).isEqualTo("anh-san-pham.jpg");
         assertThat(response.getContentType()).isEqualTo("image/jpeg");
         assertThat(response.getSizeBytes()).isEqualTo(content.length);
+        var order = inOrder(productImageValidator, fileStorageService);
+        order.verify(productImageValidator).validate(content, "image/jpeg");
+        order.verify(fileStorageService).store(anyString(), eq(content), eq("image/jpeg"));
     }
 
     @Test
@@ -116,6 +127,7 @@ class FileUploadServiceImplTest {
                 .endsWith(".png")
                 .doesNotContain("..")
                 .doesNotContain("passwd");
+        verifyNoInteractions(productImageValidator);
     }
 
     @Test
@@ -134,6 +146,7 @@ class FileUploadServiceImplTest {
         service.upload(file("a.jpg", "image/JPEG; charset=UTF-8", jpeg()), UploadFolder.PRODUCTS);
 
         verify(fileStorageService).store(anyString(), any(), eq("image/jpeg"));
+        verify(productImageValidator).validate(any(), eq("image/jpeg"));
     }
 
     @Test
@@ -145,6 +158,7 @@ class FileUploadServiceImplTest {
         ArgumentCaptor<String> path = ArgumentCaptor.forClass(String.class);
         verify(fileStorageService).store(path.capture(), any(), eq("application/pdf"));
         assertThat(path.getValue()).startsWith("organization-documents/").endsWith(".pdf");
+        verifyNoInteractions(productImageValidator);
     }
 
     // ------------------------------------------------------------------
@@ -227,6 +241,10 @@ class FileUploadServiceImplTest {
 
         assertThat(uploaded).hasSize(2);
         verify(fileStorageService, org.mockito.Mockito.times(2)).store(anyString(), any(), anyString());
+        var order = inOrder(productImageValidator, fileStorageService);
+        order.verify(productImageValidator).validate(any(), eq("image/jpeg"));
+        order.verify(productImageValidator).validate(any(), eq("image/png"));
+        order.verify(fileStorageService, org.mockito.Mockito.times(2)).store(anyString(), any(), anyString());
     }
 
     @Test
@@ -268,5 +286,78 @@ class FileUploadServiceImplTest {
                 .isEqualTo(ErrorCode.FILE_TYPE_NOT_ALLOWED);
 
         verify(fileStorageService, never()).store(anyString(), any(), anyString());
+        verifyNoInteractions(productImageValidator);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ErrorCode.class,
+            names = {"PRODUCT_IMAGE_NOT_CLOTHING", "PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"})
+    void upload_rejectsBeforeStorageWhenImageValidationFails(ErrorCode error) {
+        doThrow(new AppException(error)).when(productImageValidator).validate(any(), anyString());
+
+        assertFails(file("shirt.jpg", "image/jpeg", jpeg()), UploadFolder.PRODUCTS, error);
+    }
+
+    @Test
+    void uploadAll_rejectsWholeBatchIfLaterImageIsNotClothing() {
+        byte[] first = jpeg();
+        byte[] second = png();
+        when(productImageValidator.validate(any(), anyString())).thenReturn(ImageKind.TOP)
+                .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_NOT_CLOTHING));
+
+        assertThatThrownBy(() -> service.uploadAll(List.of(
+                file("shirt.jpg", "image/jpeg", first), file("pet.png", "image/png", second)), UploadFolder.PRODUCTS))
+                .isInstanceOfSatisfying(AppException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_NOT_CLOTHING);
+                    assertThat(ex.getResult()).isEqualTo(java.util.Map.of("fileIndex", 1));
+                });
+
+        verify(productImageValidator).validate(first, "image/jpeg");
+        verify(productImageValidator).validate(second, "image/png");
+        verifyNoInteractions(fileStorageService);
+    }
+
+    @Test
+    void uploadAll_rejectsWholeBatchWhenGeminiBecomesUnavailable() {
+        when(productImageValidator.validate(any(), anyString())).thenReturn(ImageKind.TOP)
+                .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+
+        assertThatThrownBy(() -> service.uploadAll(List.of(
+                file("first.jpg", "image/jpeg", jpeg()), file("second.png", "image/png", png())), UploadFolder.PRODUCTS))
+                .isInstanceOfSatisfying(AppException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE);
+                    assertThat(ex.getResult()).isEqualTo(java.util.Map.of("fileIndex", 1));
+                });
+        verifyNoInteractions(fileStorageService);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = UploadFolder.class, names = "PRODUCTS",
+            mode = org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE)
+    void otherFoldersDoNotRequireClothingClassification(UploadFolder folder) {
+        when(fileStorageService.store(anyString(), any(), anyString())).thenReturn("https://cdn.test/x");
+
+        service.upload(file("image.jpg", "image/jpeg", jpeg()), folder);
+        service.uploadAll(List.of(file("image.jpg", "image/jpeg", jpeg())), folder);
+
+        verifyNoInteractions(productImageValidator);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = ImageKind.class, names = {"TOP", "BOTTOM"})
+    void acceptedWornGarmentKeepsOriginalImageBytesAndFormat(ImageKind kind) {
+        byte[] original = jpeg();
+        when(productImageValidator.validate(original, "image/jpeg")).thenReturn(kind);
+        when(fileStorageService.store(anyString(), eq(original), eq("image/jpeg")))
+                .thenReturn("https://cdn.test/person.jpg");
+
+        var result = service.upload(file("person.jpg", "image/jpeg", original), UploadFolder.PRODUCTS);
+
+        assertThat(result.getContentType()).isEqualTo("image/jpeg");
+        assertThat(result.getSizeBytes()).isEqualTo(original.length);
+        assertThat(result.getOriginalFileName()).isEqualTo("person.jpg");
+        verify(fileStorageService).store(org.mockito.ArgumentMatchers.endsWith(".jpg"), eq(original), eq("image/jpeg"));
+        verify(productImageValidator).validate(original, "image/jpeg");
+        org.mockito.Mockito.verifyNoMoreInteractions(productImageValidator);
     }
 }

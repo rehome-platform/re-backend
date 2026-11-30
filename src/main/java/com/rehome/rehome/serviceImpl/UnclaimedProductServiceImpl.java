@@ -24,15 +24,24 @@ public class UnclaimedProductServiceImpl implements UnclaimedProductService {
     private final AuditLogger auditLogger;
 
     private final ProductRepository productRepository;
+    private final com.rehome.rehome.repository.OrganizationProfileRepository organizationProfileRepository;
     private final ObjectMapper objectMapper;
 
     @Override
     @Transactional
     public ProductStatusResponse confirmTransfer(String productId, ConfirmTransferRequest req, Account moderator) {
-        String partner = req.getPartnerOrganizationName() == null ? "" : req.getPartnerOrganizationName().trim();
-        if (partner.isEmpty()) {
-            throw new AppException(ErrorCode.PARTNER_ORGANIZATION_NAME_REQUIRED);
+        if (req == null || req.getOrganizationId() == null) {
+            throw new com.rehome.rehome.exception.BadRequestException("organizationId là bắt buộc.");
         }
+        var recipient = organizationProfileRepository.findById(req.getOrganizationId())
+                .orElseThrow(() -> new AppException(ErrorCode.ORGANIZATION_PROFILE_NOT_FOUND));
+        if (recipient.getVerificationStatus() != com.rehome.rehome.entity.enums.VerificationStatus.VERIFIED
+                || (recipient.getAccount() != null && recipient.getAccount().getStatus()
+                    == com.rehome.rehome.entity.enums.AccountStatus.BANNED)) {
+            throw new com.rehome.rehome.exception.ConflictException(
+                    "Tổ chức nhận hàng phải đã được xác minh và đang hoạt động.", "ORGANIZATION_NOT_VERIFIED");
+        }
+        String partner = recipient.getDisplayName();
 
         Warehouse warehouse = moderator.getWarehouse();
         if (warehouse == null) {
@@ -50,10 +59,12 @@ public class UnclaimedProductServiceImpl implements UnclaimedProductService {
         }
 
         ProductStatus previous = product.getStatus();
+        product.setDonatedToOrganizationId(recipient.getAccountId());
         product.setStatus(ProductStatus.DONATED);
         productRepository.save(product);
 
         ObjectNode detail = objectMapper.createObjectNode();
+        detail.put("organizationId", recipient.getAccountId().toString());
         detail.put("partnerOrganizationName", partner);
         detail.put("previousStatus", previous.name());
         detail.put("newStatus", ProductStatus.DONATED.name());

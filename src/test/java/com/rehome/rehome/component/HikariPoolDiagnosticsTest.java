@@ -1,6 +1,7 @@
 package com.rehome.rehome.component;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.zaxxer.hikari.HikariDataSource;
@@ -37,6 +38,8 @@ class HikariPoolDiagnosticsTest {
         when(pool.getTotalConnections()).thenReturn(10);
         when(pool.getThreadsAwaitingConnection()).thenReturn(42);
         Logger logger = (Logger) LoggerFactory.getLogger(HikariPoolDiagnostics.class);
+        Level previousLevel = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
         var logs = new ListAppender<ILoggingEvent>();
         logs.start();
         logger.addAppender(logs);
@@ -49,8 +52,11 @@ class HikariPoolDiagnosticsTest {
             context.refresh();
             context.getBean(HikariPoolDiagnostics.class).sample();
             context.getBean(HikariPoolDiagnostics.class).sample();
-            assertThat(logs.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
-                    .contains("PERF_POOL timestamp=", "active=10 idle=0 total=10 waiting=42 max=10"));
+            assertThat(logs.list).anySatisfy(event -> {
+                assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+                assertThat(event.getFormattedMessage())
+                        .contains("PERF_POOL timestamp=", "active=10 idle=0 total=10 waiting=42 max=10");
+            });
             verify(source, never()).getConnection();
             var records = Files.readAllLines(directory.resolve("pool.csv"));
             assertThat(records).hasSize(3);
@@ -58,6 +64,7 @@ class HikariPoolDiagnosticsTest {
             assertThat(records.get(1)).endsWith("," + ProcessHandle.current().pid() + ",10,0,10,42,10");
         } finally {
             logger.detachAppender(logs);
+            logger.setLevel(previousLevel);
             logs.stop();
         }
     }

@@ -96,6 +96,16 @@ class MembershipServiceImplTest {
     @InjectMocks
     private MembershipServiceImpl service;
 
+    @Test
+    void subscribe_missingPaymentMethod_rejectsBeforePayment() {
+        var req = request(goldPlan.getId(), BillingCycle.MONTHLY, null);
+
+        assertThatThrownBy(() -> service.subscribe(member, req))
+                .isInstanceOf(com.rehome.rehome.exception.BadRequestException.class)
+                .hasMessageContaining("paymentMethod");
+        org.mockito.Mockito.verifyNoInteractions(walletTransactionRepository, membershipPaymentRepository, gatewayPaymentBuilder);
+    }
+
     private Account member;
     private MembershipPlan goldPlan;
     private MembershipPlan silverPlan;

@@ -46,6 +46,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class GhnWebhookServiceImplTest {
+    @Mock private com.rehome.rehome.service.QueueService queueService;
     @org.mockito.Mock private com.rehome.rehome.component.BusinessNotifications businessNotifications;
 
 
@@ -96,6 +97,22 @@ class GhnWebhookServiceImplTest {
         assertThat(packed.getStatus()).isEqualTo(OrderStatus.DELIVERED);
         assertThat(packed.getHandedOverAt()).isNotNull();
         assertThat(packed.getDeliveredAt()).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"picked", "transporting", "delivering"})
+    void intermediateWebhook_advancesPackedOrderToShipping(String status) {
+        Order packed = Order.builder().id(orderId).status(OrderStatus.PACKED).build();
+        when(orderRepository.findByGhnTrackingCode(ORDER_CODE)).thenReturn(Optional.of(packed));
+
+        service.handleWebhook(payload(ORDER_CODE, status, null, TIME));
+
+        assertThat(packed.getStatus()).isEqualTo(OrderStatus.SHIPPING);
+        assertThat(packed.getHandedOverAt()).isNotNull();
+        assertThat(packed.getDeliveredAt()).isNull();
+        assertThat(captureSavedEvent().getGhnStatus()).isEqualTo(status);
+        verify(orderRepository).save(packed);
+        verifyNoInteractions(orderService, returnRequestService);
     }
 
     private Order order(OrderStatus status) {

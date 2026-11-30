@@ -119,7 +119,7 @@ public class CounterServiceImpl implements CounterService {
         CounterIdentityConfirmation confirmation = identityConfirmationRepository.findById(accountId)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_IDENTITY_NOT_CONFIRMED));
 
-        if (confirmation.getExpiresAt().isBefore(Instant.now())) {
+        if (confirmation.getExpiresAt() == null || !confirmation.getExpiresAt().isAfter(Instant.now())) {
             throw new AppException(ErrorCode.COUNTER_IDENTITY_NOT_CONFIRMED);
         }
     }
@@ -373,7 +373,15 @@ public class CounterServiceImpl implements CounterService {
 
         List<MemberTasksResponse.PendingInvalidReturnItem> invalidReturns = buildPendingInvalidReturns(accountId);
 
+        CounterIdentityConfirmation identity = identityConfirmationRepository.findById(accountId).orElse(null);
+        boolean identityValid = identity != null && identity.getExpiresAt() != null
+                && identity.getExpiresAt().isAfter(Instant.now());
         return MemberTasksResponse.builder()
+                .identityConfirmed(identityValid)
+                .identityConfirmedAt(identity == null ? null : identity.getConfirmedAt())
+                .identityExpiresAt(identity == null ? null : identity.getExpiresAt())
+                .identityConfirmedBy(identity == null || identity.getConfirmedBy() == null
+                        ? null : identity.getConfirmedBy().getId())
                 .pendingForms(forms)
                 .pendingWithdrawals(withdrawals)
                 .pendingEndOfTerm(endOfTerm)

@@ -50,6 +50,7 @@ public interface OrganizationService {
     OrganizationVerificationResponse getVerificationDetail(UUID organizationId);
 
     OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId);
+    OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId, String note);
 
     OrganizationRejectResponse rejectOrganization(Account moderator, UUID organizationId,
                                                    RejectOrganizationRequest request);

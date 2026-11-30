@@ -341,6 +341,18 @@ class OtpServiceImplTest {
     }
 
     @Test
+    void verify_register_lastAllowedAttempt_succeeds() {
+        EmailOtp o = otp(future(), 4, false);
+        givenOtp(OtpPurpose.REGISTER, o);
+        when(encoder.matches("123456", "codeHash")).thenReturn(true);
+
+        service.verify(verifyRequest("a@x.com", "123456", OtpPurpose.REGISTER));
+
+        assertThat(o.isConsumed()).isTrue();
+        verify(account).setEmailVerified(true);
+    }
+
+    @Test
     void verify_forgotPassword_accountBanned_invalid() {
         givenBanned();
         givenOtp(OtpPurpose.FORGOT_PASSWORD, otp(future(), 0, false));

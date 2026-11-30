@@ -17,5 +17,7 @@ public interface AccountAdminService {
 
     AccountStatusResponse ban(Account admin, UUID targetId, String reason);
 
+    com.rehome.rehome.dto.response.BanPreviewResponse banPreview(Account admin, UUID targetId);
+
     AccountStatusResponse unban(Account admin, UUID targetId);
 }

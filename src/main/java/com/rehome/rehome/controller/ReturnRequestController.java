@@ -167,10 +167,10 @@ public class ReturnRequestController {
 
     @GetMapping("/{id}/detail")
     @PreAuthorize("hasRole('MODERATOR')")
-    public ResponseEntity<ApiResponse<ReturnRequestResponse>> getDetailForModerator(@PathVariable UUID id) {
+    public ResponseEntity<ApiResponse<ReturnRequestResponse>> getDetailForModerator(@AuthenticationPrincipal Account moderator, @PathVariable UUID id) {
 
         return ResponseEntity.ok(ApiResponse.success(
-                returnRequestService.getDetailForModerator(id)));
+                returnRequestService.getDetailForModerator(moderator, id)));
     }
 
     @PostMapping("/{id}/approve")
@@ -186,10 +186,11 @@ public class ReturnRequestController {
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasRole('MODERATOR')")
     public ResponseEntity<ApiResponse<ReturnRequestResponse>> reject(
+            @AuthenticationPrincipal Account moderator,
             @PathVariable UUID id,
             @RequestBody RejectReturnRequestRequest request) {
 
-        ReturnRequestResponse result = returnRequestService.reject(id, request);
+        ReturnRequestResponse result = returnRequestService.reject(moderator, id, request);
 
         return ResponseEntity.ok(ApiResponse.success(result, "Đã từ chối yêu cầu trả hàng"));
     }
@@ -197,10 +198,11 @@ public class ReturnRequestController {
     @PostMapping("/{id}/inspect")
     @PreAuthorize("hasRole('MODERATOR')")
     public ResponseEntity<ApiResponse<ReturnRequestResponse>> startInspection(
+            @AuthenticationPrincipal Account moderator,
             @PathVariable UUID id,
             @RequestBody StartInspectionRequest request) {
 
-        ReturnRequestResponse result = returnRequestService.startInspection(id, request);
+        ReturnRequestResponse result = returnRequestService.startInspection(moderator, id, request);
 
         return ResponseEntity.ok(ApiResponse.success(result, "Đã ghi nhận kết quả kiểm tra"));
     }
@@ -228,10 +230,11 @@ public class ReturnRequestController {
     @PostMapping("/{id}/mark-lost")
     @PreAuthorize("hasRole('MODERATOR')")
     public ResponseEntity<ApiResponse<ReturnRequestResponse>> markLost(
+            @AuthenticationPrincipal Account moderator,
             @PathVariable UUID id,
             @RequestBody MarkLostRequest request) {
 
-        ReturnRequestResponse result = returnRequestService.markLost(id, request);
+        ReturnRequestResponse result = returnRequestService.markLost(moderator, id, request);
 
         return ResponseEntity.ok(ApiResponse.success(result, "Đã đánh dấu thất lạc, hoàn tiền người mua"));
     }

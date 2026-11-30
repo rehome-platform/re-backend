@@ -69,7 +69,22 @@ public class MyProductResponse {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<TermInfo> termHistory;
 
-    public record EndOfTermDecisionInfo(UUID id, Instant deadline, EndOfTermChoice decision, UUID newReceiptId, Instant decidedAt, Instant takenBackAt, Instant pickupDeadline) {}
+    public record EndOfTermDecisionInfo(UUID id, Instant deadline, EndOfTermChoice decision, UUID newReceiptId,
+            Instant decidedAt, Instant takenBackAt, Instant pickupDeadline,
+            com.rehome.rehome.entity.enums.ReConsignStatus reConsignStatus, Instant proposalDeadline,
+            int counterRoundsUsed, int maxCounterRounds, BigDecimal memberCounterPrice, String memberCounterNote,
+            Instant counteredAt, com.rehome.rehome.entity.enums.ReConsignCounterResponseAction moderatorResponse,
+            String moderatorResponseNote, Instant respondedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) List<NegotiationHistoryItem> negotiationHistory) {
+        public EndOfTermDecisionInfo(UUID id, Instant deadline, EndOfTermChoice decision, UUID newReceiptId,
+                Instant decidedAt, Instant takenBackAt, Instant pickupDeadline) {
+            this(id, deadline, decision, newReceiptId, decidedAt, takenBackAt, pickupDeadline,
+                    null, null, 0, 2, null, null, null, null, null, null, null);
+        }
+    }
+    public record NegotiationHistoryItem(com.rehome.rehome.entity.enums.Role actor,
+            com.rehome.rehome.entity.enums.ReConsignNegotiationAction action,
+            BigDecimal price, String note, Instant createdAt) {}
     public record OrderRef(UUID id, String orderNo, OrderStatus status,
                            BigDecimal commissionRateApplied, Short orderedTerm, Instant orderedAt,
                            Instant payoutDueAt, Instant payoutAt) {}

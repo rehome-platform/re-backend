@@ -13,6 +13,7 @@ import java.util.UUID;
 @NoArgsConstructor
 @AllArgsConstructor
 public class BrandResponse {
+    public String getOriginCountry() { return country; }
     public BrandResponse(UUID id, String name, CatalogStatus status) {
         this.id = id; this.name = name; this.status = status;
     }

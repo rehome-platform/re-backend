@@ -16,6 +16,8 @@ import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
+import com.rehome.rehome.exception.ForbiddenException;
+import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.repository.*;
 import com.rehome.rehome.service.CounterService;
 import com.rehome.rehome.service.QueueService;
@@ -130,6 +132,7 @@ public class CounterServiceImpl implements CounterService {
                 .filter(r -> r.getStatus() == ItemWithdrawalStatus.PENDING_PICKUP)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
+        requireHandoverWarehouse(moderator, withdrawal.getProduct().getWarehouse());
         if (withdrawal.getFeeCharged() != null && withdrawal.getFeeCharged().signum() > 0
                 && withdrawal.getFeePaidAt() == null) {
             throw new AppException(ErrorCode.WITHDRAWAL_FEE_NOT_PAID);
@@ -156,6 +159,7 @@ public class CounterServiceImpl implements CounterService {
                 .filter(d -> d.getTakenBackAt() == null)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
+        requireHandoverWarehouse(moderator, decision.getProduct().getWarehouse());
         decision.setTakenBackAt(Instant.now());
         endOfTermDecisionRepository.save(decision);
 
@@ -172,6 +176,7 @@ public class CounterServiceImpl implements CounterService {
                 .filter(r -> r.getPickedUpAt() == null)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
+        requireHandoverWarehouse(moderator, returnRequest.getOrder().getWarehouse());
         Instant now = Instant.now();
         returnRequest.setPickedUpAt(now);
         returnRequest.setResolvedAt(now);
@@ -198,12 +203,21 @@ public class CounterServiceImpl implements CounterService {
                 .filter(c -> c.getPickedUpAt() == null && !c.isItemDonated())
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
+        requireHandoverWarehouse(moderator, degradedCase.getProduct().getWarehouse());
         degradedCase.setPickedUpAt(Instant.now());
         degradedItemCaseRepository.save(degradedCase);
 
         auditLogger.logWarehouseOp(moderator, degradedCase.getProduct().getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "HANDOVER_DEGRADED_ITEM", "DEGRADED_ITEM_CASE", degradedCase.getId().toString(), "HANDED_OVER",
                 degradedCase.getProduct().getId());
+    }
+
+    private void requireHandoverWarehouse(Account moderator, Warehouse warehouse) {
+        if (moderator == null || moderator.getRole() != Role.MODERATOR || moderator.getWarehouse() == null
+                || moderator.getWarehouse().getId() == null || warehouse == null
+                || !moderator.getWarehouse().getId().equals(warehouse.getId())) {
+            throw new ForbiddenException("Hàng không thuộc điểm ký gửi bạn phụ trách.");
+        }
     }
 
     @Override

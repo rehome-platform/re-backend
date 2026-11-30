@@ -109,8 +109,9 @@ class CounterServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        moderator = Account.builder().id(moderatorId).build();
-        moderatorWithWarehouse = Account.builder().id(moderatorId)
+        moderator = Account.builder().id(moderatorId).role(com.rehome.rehome.entity.enums.Role.MODERATOR)
+                .warehouse(Warehouse.builder().id(warehouseId).name("Kho Quận 7").build()).build();
+        moderatorWithWarehouse = Account.builder().id(moderatorId).role(com.rehome.rehome.entity.enums.Role.MODERATOR)
                 .warehouse(Warehouse.builder().id(warehouseId).build()).build();
         member = Account.builder().id(memberId).build();
 
@@ -124,6 +125,44 @@ class CounterServiceImplTest {
 
     // Mặc định: danh tính đã được xác nhận và còn hạn. Từng test bàn giao sẽ ghi đè khi cần.
         lenient().when(identityConfirmationRepository.findById(memberId)).thenReturn(Optional.of(validConfirmation));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "ITEM_WITHDRAWAL", "END_OF_TERM_TAKE_BACK", "INVALID_RETURN_PICKUP", "DEGRADED_ITEM_PICKUP"})
+    void handoverFromAnotherWarehouseDoesNotChangeRecordsOrDequeue(String context) {
+        var foreign = Warehouse.builder().id(UUID.randomUUID()).build();
+        switch (context) {
+            case "ITEM_WITHDRAWAL" -> {
+                var item = itemWithdrawalRequest(member, ItemWithdrawalStatus.PENDING_PICKUP);
+                item.getProduct().setWarehouse(foreign);
+                when(itemWithdrawalRequestRepository.findById(refId)).thenReturn(Optional.of(item));
+            }
+            case "END_OF_TERM_TAKE_BACK" -> {
+                var item = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
+                item.getProduct().setWarehouse(foreign);
+                when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(item));
+            }
+            case "INVALID_RETURN_PICKUP" -> {
+                var item = returnRequest(member, ReturnRequestStatus.INVALID, InvalidReturnChoice.WAREHOUSE_PICKUP, null);
+                item.getOrder().setWarehouse(foreign);
+                when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(item));
+            }
+            case "DEGRADED_ITEM_PICKUP" -> {
+                var item = degradedItemCase(member, DegradedItemChoice.PARTIAL_WITH_ITEM_BACK, null);
+                item.getProduct().setWarehouse(foreign);
+                when(degradedItemCaseRepository.findById(refId)).thenReturn(Optional.of(item));
+            }
+            default -> throw new AssertionError(context);
+        }
+        assertThatThrownBy(() -> service.handover(moderator, request(context, memberId, refId.toString())))
+                .isInstanceOf(com.rehome.rehome.exception.ForbiddenException.class);
+        verify(itemWithdrawalRequestRepository, never()).save(any());
+        verify(endOfTermDecisionRepository, never()).save(any());
+        verify(returnRequestRepository, never()).save(any());
+        verify(degradedItemCaseRepository, never()).save(any());
+        verify(productRepository, never()).save(any());
+        verifyNoInteractions(queueService, auditLogger);
     }
 
     private CounterHandoverRequest request(String context, UUID accountId, String refId) {
@@ -216,7 +255,7 @@ class CounterServiceImplTest {
     @Test
     @DisplayName("lookup: Moderator chưa gán kho -> MODERATOR_NO_WAREHOUSE, không truy vấn Member")
     void lookup_moderatorWithoutWarehouse_throws() {
-        assertErrorCode(() -> service.lookup(moderator, lookupRequest("MB-000123", null, null)),
+        assertErrorCode(() -> service.lookup(Account.builder().id(moderatorId).build(), lookupRequest("MB-000123", null, null)),
                 ErrorCode.MODERATOR_NO_WAREHOUSE);
 
         verifyNoInteractions(memberProfileRepository);
@@ -703,7 +742,7 @@ class CounterServiceImplTest {
     private static final String ITEM_WITHDRAWAL_PRODUCT_ID = "Q7-AK-000845";
 
     private ItemWithdrawalRequest itemWithdrawalRequest(Account owner, ItemWithdrawalStatus status) {
-        Warehouse warehouse = Warehouse.builder().id(UUID.randomUUID()).name("Kho Quận 7").build();
+        Warehouse warehouse = moderator.getWarehouse();
         // Hàng đã ngừng bán nhưng vẫn trong kho cho tới lúc bàn giao.
         Product product = Product.builder()
                 .id(ITEM_WITHDRAWAL_PRODUCT_ID)
@@ -857,7 +896,7 @@ class CounterServiceImplTest {
     // ---------------------------------------------------------------- handover - END_OF_TERM_TAKE_BACK
 
     private EndOfTermDecision endOfTermDecision(Account owner, EndOfTermChoice choice, Instant takenBackAt) {
-        Product product = Product.builder().id("SKU-001").member(owner).build();
+        Product product = Product.builder().id("SKU-001").member(owner).warehouse(moderator.getWarehouse()).build();
         return EndOfTermDecision.builder()
                 .id(refId)
                 .product(product)
@@ -933,7 +972,7 @@ class CounterServiceImplTest {
 
     private ReturnRequest returnRequest(Account buyer, ReturnRequestStatus status,
                                         InvalidReturnChoice choice, Instant pickedUpAt) {
-        Order order = Order.builder().id(UUID.randomUUID()).buyer(buyer).build();
+        Order order = Order.builder().id(UUID.randomUUID()).buyer(buyer).warehouse(moderatorWithWarehouse.getWarehouse()).build();
         return ReturnRequest.builder()
                 .id(refId)
                 .order(order)
@@ -1030,7 +1069,7 @@ class CounterServiceImplTest {
     // ---------------------------------------------------------------- handover - DEGRADED_ITEM_PICKUP
 
     private DegradedItemCase degradedItemCase(Account owner, DegradedItemChoice choice, Instant pickedUpAt) {
-        Product product = Product.builder().id("SKU-002").member(owner).build();
+        Product product = Product.builder().id("SKU-002").member(owner).warehouse(moderator.getWarehouse()).build();
         return DegradedItemCase.builder()
                 .id(refId)
                 .product(product)

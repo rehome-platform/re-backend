@@ -266,7 +266,7 @@ class ReturnShipBackServiceImplTest {
         GhnCreateOrderResponse response = org.mockito.Mockito.mock(GhnCreateOrderResponse.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
         when(response.getData().getOrderCode()).thenReturn("GHN-RECIPIENT");
         when(ghnApi.createOrder(anyString(), anyString(), any())).thenReturn(response);
-        when(returnRequestService.getDetailForModerator(rrId))
+        when(returnRequestService.getDetailForModerator(moderator, rrId))
                 .thenReturn(ReturnRequestResponse.builder().id(rrId.toString()).shipBackTrackingCode("GHN-RECIPIENT").build());
     }
 
@@ -423,7 +423,7 @@ class ReturnShipBackServiceImplTest {
                 GhnCreateOrderResponse.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
         when(okResp.getData().getOrderCode()).thenReturn("GHN-SB-999");
         org.mockito.Mockito.doReturn(okResp).when(ghnApi).createOrder(eq(GHN_TOKEN), eq(GHN_SHOP), any());
-        when(returnRequestService.getDetailForModerator(rrId))
+        when(returnRequestService.getDetailForModerator(moderator, rrId))
                 .thenReturn(ReturnRequestResponse.builder().id(rrId.toString()).shipBackTrackingCode("GHN-SB-999").build());
 
         ReturnRequestResponse res = service.ship(moderator, rrId);

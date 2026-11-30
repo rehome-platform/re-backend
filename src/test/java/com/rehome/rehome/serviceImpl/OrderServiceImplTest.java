@@ -3274,8 +3274,9 @@ class OrderServiceImplTest {
         verify(ghnApi, never()).createOrder(any(), any(), any());
     }
 
-    @Test
-    void createShipment_success_savesShipmentTimeShippingDequeuesAndLogs() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"2050-11-20T10:00:00+07:00", "2000-11-20T10:00:00+07:00", "invalid"})
+    void createShipment_success_savesShipmentTimeShippingDequeuesAndLogs(String deliveryEstimate) {
         UUID orderId = UUID.randomUUID();
         Order order = Order.builder().id(orderId).orderNo("OD-1").warehouse(warehouse1)
                 .status(OrderStatus.PACKING).scannedCount(1).subtotal(new java.math.BigDecimal("100000"))
@@ -3289,7 +3290,7 @@ class OrderServiceImplTest {
 
         com.rehome.rehome.dto.response.GhnOrderData data = new com.rehome.rehome.dto.response.GhnOrderData();
         data.setOrderCode("GHN999");
-        data.setExpectedDeliveryTime("2026-11-20T10:00:00+07:00");
+        data.setExpectedDeliveryTime(deliveryEstimate);
         com.rehome.rehome.dto.response.GhnCreateOrderResponse ghnResponse =
                 new com.rehome.rehome.dto.response.GhnCreateOrderResponse();
         ghnResponse.setData(data);
@@ -3300,7 +3301,11 @@ class OrderServiceImplTest {
 
         assertThat(result.getGhnTrackingCode()).isEqualTo("GHN999");
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PACKED);
-        assertThat(order.getExpectedDeliveryDate()).isNotNull();
+        if (deliveryEstimate.startsWith("2050")) {
+            assertThat(order.getExpectedDeliveryDate()).isEqualTo(java.time.OffsetDateTime.parse(deliveryEstimate).toInstant());
+        } else {
+            assertThat(order.getExpectedDeliveryDate()).isNull();
+        }
         assertThat(order.getShipmentCreatedAt()).isAfterOrEqualTo(before);
         verify(queueService, never()).dequeue(QueueType.PACKING, orderId.toString());
         verify(auditLogger).logWarehouse(eq(moderator), eq(warehouse1),

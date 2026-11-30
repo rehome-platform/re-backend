@@ -17,15 +17,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ProductRepository extends JpaRepository<Product, String>, JpaSpecificationExecutor<Product> {
-    @EntityGraph(attributePaths = {"warehouse"})
-    @Query("select p from Product p where p.warehouse.id = :warehouseId and p.labelPrintedAt is null and p.status in :statuses")
-    Page<Product> findUnprintedLabels(@Param("warehouseId") UUID warehouseId,
-            @Param("statuses") Collection<ProductStatus> statuses, Pageable pageable);
-
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select p from Product p where p.id in :ids order by p.id")
-    List<Product> findAllForLabelUpdate(@Param("ids") Collection<String> ids);
-
 
     @EntityGraph(attributePaths = {"category", "brand", "warehouse", "consignmentReceipt"})
     @Query("""

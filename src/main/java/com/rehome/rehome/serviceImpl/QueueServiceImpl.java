@@ -87,11 +87,6 @@ public class QueueServiceImpl implements QueueService {
     public List<QueueItemResponse> list(String type, Boolean mine, Account moderator) {
         Warehouse warehouse = requireWarehouse(moderator);
         boolean onlyMine = Boolean.TRUE.equals(mine);
-        if (!onlyMine && (type == null || type.isBlank() || "PACKING".equalsIgnoreCase(type.trim()))) {
-            for (Order packed : orderRepository.findPackedAwaitingHandover(warehouse)) {
-                enqueue(QueueType.PACKING, packed.getId().toString(), warehouse);
-            }
-        }
 
         List<QueueItem> items;
         if (type == null || type.isBlank()) {

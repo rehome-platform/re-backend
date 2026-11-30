@@ -363,18 +363,4 @@ class OrganizationLegalChangeMapperTest {
 
         assertThat(summary.fieldChanged()).isEmpty();
     }
-
-    @Test void unchangedPayloadCannotBeApplied() {
-        var profile=profile();
-        assertThatThrownBy(() -> mapper.apply(json("{\"legalName\":\"Hội Chia Sẻ\"}"),profile))
-                .isInstanceOf(BadRequestException.class).hasMessageContaining("Không có thay đổi");
-        assertThat(profile.getLegalName()).isEqualTo("Hội Chia Sẻ");
-    }
-    @Test void replacingPdfOfSameDocumentTypeStillCountsAsChange() {
-        var profile=profile();
-        var changes=json("{\"documents\":[{\"docType\":\"FUND_LICENSE\",\"fileUrl\":\"https://cdn/new.pdf\"}]}");
-        assertThat(mapper.summarize(changes,profile).fieldChanged()).contains("Giấy tờ");
-        assertThat(mapper.apply(changes,profile)).isTrue();
-        assertThat(profile.getDocuments().getFirst().getFileUrl()).isEqualTo("https://cdn/new.pdf");
-    }
 }

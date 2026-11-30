@@ -1,7 +1,5 @@
 package com.rehome.rehome.serviceImpl;
 
-import com.rehome.rehome.entity.enums.InvalidReturnChoice;
-
 import com.rehome.rehome.util.NotificationFormatting;
 
 import com.rehome.rehome.entity.enums.NotificationType;
@@ -626,8 +624,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         Account buyer = accountRepository.findByEmail(email)
                 .orElseThrow(() -> new IllegalArgumentException("Account không tồn tại"));
 
-        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
+        ReturnRequest returnRequest = findOrThrow(id);
 
         if (!returnRequest.getOrder().getBuyer().getId().equals(buyer.getId())) {
             throw new ForbiddenException("Bạn không có quyền cập nhật yêu cầu trả hàng này.");
@@ -644,10 +641,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             throw new ConflictException("Đã quá hạn nhận lại hàng trả.", "RETURN_PICKUP_EXPIRED");
         }
 
-        if (StringUtils.hasText(returnRequest.getGhnReshipTrackingCode())
-                && request.getChoice() != InvalidReturnChoice.SHIP_BACK) {
-            throw new ConflictException("Đã tạo vận đơn gửi lại, không thể đổi sang nhận tại kho.", "RETURN_RESHIPMENT_ALREADY_CREATED");
-        }
         returnRequest.setInvalidReturnChoice(request.getChoice());
         returnRequestRepository.save(returnRequest);
 
@@ -663,13 +656,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .orElse(null);
 
         if (returnRequest == null) {
-            ReturnRequest reshipment = returnRequestRepository.findByGhnReshipTrackingCode(ghnReturnTrackingCode).orElse(null);
-            if (reshipment == null) return false;
-            if ("delivered".equalsIgnoreCase(ghnStatus) && reshipment.getReshipDeliveredAt() == null) {
-                reshipment.setReshipDeliveredAt(Instant.now());
-                returnRequestRepository.save(reshipment);
-            }
-            return true;
+            return false;
         }
 
         String status = ghnStatus == null ? "" : ghnStatus.toLowerCase(Locale.ROOT);
@@ -882,9 +869,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .packingPhotoUrls(order.getPackingPhotoUrls() == null ? List.of() : List.copyOf(order.getPackingPhotoUrls()))
                 .ghnFallbackUsed(Boolean.TRUE.equals(returnRequest.getGhnFallbackUsed()))
                 .ghnReturnTrackingCode(returnRequest.getGhnReturnTrackingCode())
-                .ghnReshipTrackingCode(returnRequest.getGhnReshipTrackingCode())
-                .reshipCreatedAt(returnRequest.getReshipCreatedAt())
-                .reshipDeliveredAt(returnRequest.getReshipDeliveredAt())
                 .handoverDeadline(returnRequest.getHandoverDeadline())
                 .invalidReturnChoice(returnRequest.getInvalidReturnChoice() != null
                         ? returnRequest.getInvalidReturnChoice().name() : null)

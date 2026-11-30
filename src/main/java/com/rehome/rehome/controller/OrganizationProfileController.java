@@ -175,11 +175,8 @@ public class OrganizationProfileController {
     @Operation(summary = "Moderator xác minh và duyệt tổ chức (F-138)")
     public ResponseEntity<ApiResponse<OrganizationVerifyResponse>> verifyOrganization(
             @PathVariable UUID id,
-            @AuthenticationPrincipal Account account,
-            @jakarta.validation.Valid @RequestBody(required = false)
-            com.rehome.rehome.dto.request.VerifyOrganizationRequest request) {
-        OrganizationVerifyResponse result = organizationService.verifyOrganization(account, id,
-                request == null ? null : request.getNote());
+            @AuthenticationPrincipal Account account) {
+        OrganizationVerifyResponse result = organizationService.verifyOrganization(account, id);
         return ResponseEntity.ok(ApiResponse.success(result, "Đã xác minh tổ chức"));
     }
 

@@ -92,8 +92,9 @@ public class ViolationReportServiceImpl implements ViolationReportService {
             throw new BadRequestException(MISSING_FIELDS_MESSAGE);
         }
 
-        Account reportedAccount = reportableTargetAccount(targetType, targetId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đối tượng để báo cáo."));
+        if (!targetExists(targetType, targetId)) {
+            throw new IllegalArgumentException("Không tìm thấy đối tượng để báo cáo.");
+        }
 
         Account reporter = accountRepository.findById(reporterId)
                 .orElseThrow(() -> new AppException(ErrorCode.UNAUTHORIZED));
@@ -112,11 +113,6 @@ public class ViolationReportServiceImpl implements ViolationReportService {
                 .reason(request.getReason())
                 .build();
         violationReportRepository.save(report);
-        if (reportedAccount.getBanSuggestionDismissedAt() != null) {
-            reportedAccount.setBanSuggestionDismissedAt(null);
-            reportedAccount.setBanSuggestionDismissedBy(null);
-            accountRepository.save(reportedAccount);
-        }
         queueService.enqueue(QueueType.VIOLATION_REPORT, report.getId().toString(), null);
 
         return ViolationReportResponse.builder()
@@ -125,21 +121,26 @@ public class ViolationReportServiceImpl implements ViolationReportService {
                 .build();
     }
 
-    private java.util.Optional<Account> reportableOrganization(UUID organizationId) {
+    private boolean canReportOrganization(UUID organizationId) {
         return accountRepository.findByIdForUpdate(organizationId)
                 .filter(a -> a.getRole() == com.rehome.rehome.entity.enums.Role.ORGANIZATION)
-                .filter(a -> a.getStatus() != com.rehome.rehome.entity.enums.AccountStatus.BANNED);
+                .filter(a -> a.getStatus() != com.rehome.rehome.entity.enums.AccountStatus.BANNED)
+                .isPresent();
     }
 
-    private java.util.Optional<Account> reportableTargetAccount(ViolationTargetType targetType, UUID targetId) {
+    private boolean targetExists(ViolationTargetType targetType, UUID targetId) {
         return switch (targetType) {
             case POST -> communityPostRepository.findById(targetId)
                     .filter(p -> p.getStatus() == com.rehome.rehome.entity.enums.ContentStatus.VISIBLE)
-                    .map(p -> p.getOrganization().getAccountId()).flatMap(this::reportableOrganization);
+                    .map(p -> p.getOrganization().getAccountId())
+                    .filter(this::canReportOrganization)
+                    .isPresent();
             case CAMPAIGN -> campaignRepository.findById(targetId)
                     .filter(c -> c.getStatus() != com.rehome.rehome.entity.enums.CampaignStatus.HIDDEN)
-                    .map(c -> c.getOrganization().getAccountId()).flatMap(this::reportableOrganization);
-            case ORGANIZATION_ACCOUNT -> reportableOrganization(targetId);
+                    .map(c -> c.getOrganization().getAccountId())
+                    .filter(this::canReportOrganization)
+                    .isPresent();
+            case ORGANIZATION_ACCOUNT -> canReportOrganization(targetId);
         };
     }
 

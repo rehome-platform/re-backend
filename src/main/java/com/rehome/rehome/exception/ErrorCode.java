@@ -132,7 +132,6 @@ public enum ErrorCode {
     PRODUCT_UPDATE_CONFLICT(HttpStatus.CONFLICT, "Trạng thái hoặc đơn hàng hiện tại không cho phép cập nhật sản phẩm."),
     PRODUCT_NOT_IN_YOUR_WAREHOUSE(HttpStatus.FORBIDDEN, "Sản phẩm không thuộc kho bạn quản lý."),
     // API 39 - tem SKU
-    RETURN_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu trả hàng."),
     SKU_LABEL_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file PDF tem SKU."),
     PHONE_TAKEN(HttpStatus.CONFLICT, "Số điện thoại này đã được sử dụng."),
     // Vi phạm CHECK / NOT NULL ở DB (dữ liệu hoặc schema lệch với code), chi tiết nằm trong log server

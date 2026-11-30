@@ -18,10 +18,6 @@ import lombok.Setter;
 @AllArgsConstructor
 @Builder
 public class MemberTasksResponse {
-    private boolean identityConfirmed;
-    private Instant identityConfirmedAt;
-    private Instant identityExpiresAt;
-    private UUID identityConfirmedBy;
     private List<PendingFormItem> pendingForms;
     private List<PendingWithdrawalItem> pendingWithdrawals;
     private List<PendingEndOfTermItem> pendingEndOfTerm;

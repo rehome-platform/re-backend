@@ -991,10 +991,7 @@ class ProductServiceImplTest {
         givenConfirmedReceipt(receipt);
         Instant before = Instant.now();
 
-        CreateProductRequest stockIn = createRequest(List.of("https://cdn.rehome.vn/uploads/ao1.jpg"));
-        stockIn.setColor("  Trắng  ");
-        stockIn.setDescription("  Áo cotton trắng  ");
-        ProductResponse res = service.create(stockIn, moderator);
+        ProductResponse res = service.create(createRequest(List.of("https://cdn.rehome.vn/uploads/ao1.jpg")), moderator);
 
         Instant after = Instant.now();
         ArgumentCaptor<Product> captor = ArgumentCaptor.forClass(Product.class);
@@ -1013,8 +1010,6 @@ class ProductServiceImplTest {
         assertThat(p.getBrand()).isSameAs(receipt.getConsignmentForm().getBrand());
         verifyNoInteractions(categoryRepository, brandRepository);
         assertThat(p.getSize()).isEqualTo("M");
-        assertThat(p.getColor()).isEqualTo("Trắng");
-        assertThat(p.getDescription()).isEqualTo("Áo cotton trắng");
         assertThat(p.getCurrentPrice()).isEqualByComparingTo("220000");
         assertThat(p.getStatus()).isEqualTo(ProductStatus.ON_SALE);
         assertThat(p.getCurrentTerm()).isEqualTo((short) 1);

@@ -95,9 +95,6 @@ public class OrganizationProfile {
     @Column(name = "rejection_reason", nullable = true, columnDefinition = "text")
     private String rejectionReason;
 
-    @Column(name = "verification_note", columnDefinition = "text")
-    private String verificationNote;
-
     // Moderator đã kết luận hồ sơ
     @ManyToOne(fetch = FetchType.LAZY, optional = true)
     @JoinColumn(name = "verified_by", nullable = true)

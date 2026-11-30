@@ -45,14 +45,6 @@ public class Account implements UserDetails {
     @Column(name = "ban_reason", columnDefinition = "text")
     private String banReason;
 
-    @JsonIgnore
-    @Column(name = "ban_suggestion_dismissed_at")
-    private Instant banSuggestionDismissedAt;
-
-    @JsonIgnore
-    @Column(name = "ban_suggestion_dismissed_by")
-    private UUID banSuggestionDismissedBy;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

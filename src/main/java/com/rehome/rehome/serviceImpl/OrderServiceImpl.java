@@ -1613,6 +1613,7 @@ public class OrderServiceImpl implements OrderService {
         order.setStatus(OrderStatus.PACKED);
         businessNotifications.order(order, "Đơn hàng đã đóng gói", "đã đóng gói · Mã GHN " + order.getGhnTrackingCode() + ".");
         orderRepository.save(order);
+        queueService.dequeue(QueueType.PACKING, order.getId().toString());
 
         ObjectNode detail = objectMapper.createObjectNode();
         detail.put("label", order.getOrderNo());
@@ -1650,7 +1651,6 @@ public class OrderServiceImpl implements OrderService {
             auditLogger.logWarehouseOp(moderator, order.getWarehouse(), WarehouseAuditGroup.PACKING,
                     "HANDOVER_ORDER", "ORDER", orderId.toString(), "SHIPPING", order.getOrderNo());
         }
-        queueService.dequeue(QueueType.PACKING, orderId.toString());
         return OrderResponse.builder().id(orderId.toString()).orderNo(order.getOrderNo())
                 .warehouseId(order.getWarehouse().getId().toString())
                 .shippingRecipientName(order.getShippingRecipientName()).shippingPhone(order.getShippingPhone())

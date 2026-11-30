@@ -22,7 +22,6 @@ public class InventoryItemResponse {
     private java.util.UUID pendingReturnRequestId;
     private UUID activeWithdrawalId;
     private ItemWithdrawalStatus activeWithdrawalStatus;
-    private java.time.Instant labelPrintedAt;
     private String id;
     private String name;
     private String thumbnailUrl;

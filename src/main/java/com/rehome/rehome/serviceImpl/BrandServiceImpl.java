@@ -30,10 +30,6 @@ public class BrandServiceImpl implements BrandService {
     private final ProductRepository productRepository;
     private final ConsignmentFormRepository consignmentFormRepository;
 
-    private static String normalizeCountry(String value) {
-        return value == null || value.isBlank() ? null : value.strip();
-    }
-
     @Override
     @Transactional
     public BrandResponse create(CreateBrandRequest request) {
@@ -45,12 +41,11 @@ public class BrandServiceImpl implements BrandService {
 
         Brand brand = brandRepository.save(Brand.builder()
                 .name(name)
-                .country(normalizeCountry(request.getCountry()))
                 .status(CatalogStatus.ACTIVE)
                 .build());
 
         auditLogger.logCurrentOperation("CREATE_BRAND", "BRAND", brand.getId(), "SUCCESS");
-        return new BrandResponse(brand.getId(), brand.getName(), brand.getCountry(), brand.getStatus());
+        return new BrandResponse(brand.getId(), brand.getName(), brand.getStatus());
     }
 
     @Override
@@ -66,14 +61,13 @@ public class BrandServiceImpl implements BrandService {
         }
 
         brand.setName(name);
-        if (request.getCountry() != null) brand.setCountry(normalizeCountry(request.getCountry()));
         if (request.getStatus() != null) {
             brand.setStatus(request.getStatus());
         }
         brandRepository.save(brand);
         auditLogger.logCurrentOperation("UPDATE_BRAND", "BRAND", brand.getId(), "SUCCESS");
 
-        return new BrandResponse(brand.getId(), brand.getName(), brand.getCountry(), brand.getStatus());
+        return new BrandResponse(brand.getId(), brand.getName(), brand.getStatus());
     }
 
     @Override
@@ -96,7 +90,7 @@ public class BrandServiceImpl implements BrandService {
     public List<BrandResponse> list(String status, Account account) {
         CatalogStatus s = CatalogStatusParser.parse(status, account);
         return brandRepository.findByStatusOrderByNameAsc(s).stream()
-                .map(b -> new BrandResponse(b.getId(), b.getName(), b.getCountry(), b.getStatus()))
+                .map(b -> new BrandResponse(b.getId(), b.getName(), b.getStatus()))
                 .toList();
     }
 

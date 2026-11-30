@@ -45,16 +45,6 @@ public class ReturnRequest {
     @Column(name = "ghn_return_tracking_code", nullable = true, length = 255)
     private String ghnReturnTrackingCode;
 
-    @Column(name = "ghn_reship_tracking_code", length = 255)
-    private String ghnReshipTrackingCode;
-
-    @Column(name = "reship_created_at")
-    private Instant reshipCreatedAt;
-
-    @Column(name = "reship_delivered_at")
-    private Instant reshipDeliveredAt;
-
-
     @Column(name = "ghn_fallback_used")
     @Builder.Default
     private Boolean ghnFallbackUsed = false;

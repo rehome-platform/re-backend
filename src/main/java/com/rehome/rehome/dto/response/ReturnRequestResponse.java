@@ -23,9 +23,6 @@ public class ReturnRequestResponse {
     private List<String> packingPhotoUrls;
 
     private String ghnReturnTrackingCode;
-    private String ghnReshipTrackingCode;
-    private Instant reshipCreatedAt;
-    private Instant reshipDeliveredAt;
     private boolean ghnFallbackUsed;
     private Instant handoverDeadline;
 

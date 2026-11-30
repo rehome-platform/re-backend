@@ -3191,7 +3191,6 @@ class OrderServiceImplTest {
         orderService.handoverToCarrier("mod@example.com", id);
         assertThat(order.getHandedOverAt()).isEqualTo(first);
         verify(orderRepository).save(order);
-        verify(queueService, org.mockito.Mockito.times(2)).dequeue(QueueType.PACKING, id.toString());
         order.setStatus(OrderStatus.PACKING);
         assertThatThrownBy(() -> orderService.handoverToCarrier("mod@example.com", id)).isInstanceOf(ConflictException.class);
         actor.setWarehouse(Warehouse.builder().id(UUID.randomUUID()).build());
@@ -3302,7 +3301,7 @@ class OrderServiceImplTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PACKED);
         assertThat(order.getExpectedDeliveryDate()).isNotNull();
         assertThat(order.getShipmentCreatedAt()).isAfterOrEqualTo(before);
-        verify(queueService, never()).dequeue(QueueType.PACKING, orderId.toString());
+        verify(queueService).dequeue(QueueType.PACKING, orderId.toString());
         verify(auditLogger).logWarehouse(eq(moderator), eq(warehouse1),
                 eq(com.rehome.rehome.entity.enums.WarehouseAuditGroup.PACKING), eq("CREATE_SHIPMENT"),
                 eq("ORDER"), eq(orderId.toString()), eq("SUCCESS"), any());

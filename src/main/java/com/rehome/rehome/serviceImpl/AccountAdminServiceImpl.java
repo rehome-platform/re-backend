@@ -135,8 +135,6 @@ public class AccountAdminServiceImpl implements AccountAdminService {
                 .fullName(fullName)
                 .code(code)
                 .banReason(a.getBanReason())
-                .banSuggestionDismissed(a.getBanSuggestionDismissedAt() != null)
-                .banSuggestionDismissedAt(a.getBanSuggestionDismissedAt())
                 .createdAt(a.getCreatedAt())
                 .build();
     }

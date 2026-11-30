@@ -63,21 +63,6 @@ public class Product implements Persistable<String> {
     @Column(name = "size", nullable = true, length = 255)
     private String size;
 
-    @Column(name = "color", length = 100)
-    private String color;
-
-    @Column(name = "description", columnDefinition = "text")
-    private String description;
-
-    @Column(name = "label_printed_at")
-    private Instant labelPrintedAt;
-
-    @Column(name = "label_printed_by")
-    private java.util.UUID labelPrintedBy;
-
-    @Column(name = "donated_to_organization_id")
-    private java.util.UUID donatedToOrganizationId;
-
     // Tình trạng theo kết quả kiểm định của Moderator
     @Column(name = "condition_note", nullable = false, columnDefinition = "text")
     private String conditionNote;

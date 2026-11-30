@@ -21,6 +21,10 @@ public class CreateProductRequest {
     private UUID categoryId;
     private UUID brandId;
 
+    @jakarta.validation.constraints.Size(max = 100)
+    private String color;
+    @jakarta.validation.constraints.Size(max = 10000)
+    private String description;
     private String size;
     private List<String> photoUrls;
 }

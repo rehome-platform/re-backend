@@ -21,5 +21,7 @@ public class AdminAccountResponse {
     private final String fullName;
     private final String code;
     private final String banReason;
+    private final boolean banSuggestionDismissed;
+    private final Instant banSuggestionDismissedAt;
     private final Instant createdAt;
 }

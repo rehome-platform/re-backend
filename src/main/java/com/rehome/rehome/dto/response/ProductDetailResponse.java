@@ -26,6 +26,7 @@ public class ProductDetailResponse {
     private UUID categoryId;
     private String categoryName;
     private TryOnSlot tryonSlot;
+    private String color;
     private String size;
     private String condition;
     private String description;

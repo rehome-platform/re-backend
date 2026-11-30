@@ -564,4 +564,19 @@ class ViolationReportServiceImplTest {
         when(accountRepository.findByIdForUpdate(organizationId)).thenReturn(Optional.of(
                 Account.builder().id(organizationId).role(com.rehome.rehome.entity.enums.Role.ORGANIZATION).build()));
     }
+
+    @Test void freshReportReopensPreviouslyDismissedBanSuggestion() {
+        UUID reporterId=UUID.randomUUID(), targetId=UUID.randomUUID();
+        Account organization=Account.builder().id(targetId)
+                .role(com.rehome.rehome.entity.enums.Role.ORGANIZATION)
+                .status(com.rehome.rehome.entity.enums.AccountStatus.ACTIVE)
+                .banSuggestionDismissedAt(Instant.now().minusSeconds(60)).banSuggestionDismissedBy(UUID.randomUUID()).build();
+        when(accountRepository.findByIdForUpdate(targetId)).thenReturn(Optional.of(organization));
+        when(accountRepository.findById(reporterId)).thenReturn(Optional.of(Account.builder().id(reporterId).build()));
+        stubSaveAssignsId();
+        service.create(reporterId,new CreateViolationReportRequest("ORGANIZATION_ACCOUNT",targetId.toString(),"Nội dung mới"));
+        assertThat(organization.getBanSuggestionDismissedAt()).isNull();
+        assertThat(organization.getBanSuggestionDismissedBy()).isNull();
+        verify(accountRepository).save(organization);
+    }
 }

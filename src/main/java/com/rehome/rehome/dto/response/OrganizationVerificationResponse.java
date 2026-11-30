@@ -30,6 +30,7 @@ public class OrganizationVerificationResponse {
     private String legalName;
     private String taxCode;
     private VerificationStatus verificationStatus;
+    private String verificationNote;
     private RepresentativeInfo representative;
     private List<DocumentInfo> documents;
     private List<ChecklistItem> checklist;
@@ -85,6 +86,7 @@ public class OrganizationVerificationResponse {
                 .legalName(profile.getLegalName())
                 .taxCode(profile.getTaxCode())
                 .verificationStatus(profile.getVerificationStatus())
+                .verificationNote(profile.getVerificationNote())
                 .representative(profile.getRepresentative() == null ? null : RepresentativeInfo.builder()
                         .fullName(profile.getRepresentative().getFullName())
                         .position(profile.getRepresentative().getPosition())

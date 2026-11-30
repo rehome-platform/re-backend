@@ -53,6 +53,7 @@ public class ReturnRequestAutoExpireServiceImpl implements ReturnRequestAutoExpi
                         ReturnRequestStatus.INVALID, Instant.now());
 
         for (ReturnRequest returnRequest : expired) {
+            if (returnRequest.getPickedUpAt() != null || returnRequest.getGhnReshipTrackingCode() != null) continue;
             returnRequest.setResolutionNote("Quá hạn đến kho nhận lại hàng trả không hợp lệ.");
             returnRequest.setResolvedAt(Instant.now());
             returnRequestRepository.save(returnRequest);

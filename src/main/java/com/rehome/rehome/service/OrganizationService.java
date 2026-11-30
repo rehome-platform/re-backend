@@ -65,6 +65,7 @@ public interface OrganizationService {
 
     // F-138: Moderator duyệt tổ chức; chặn nếu hồ sơ chưa đủ giấy tờ theo checklist.
     OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId);
+    OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId, String note);
 
     // F-138: Moderator từ chối hồ sơ kèm lý do để tổ chức sửa và nộp lại.
     OrganizationRejectResponse rejectOrganization(Account moderator, UUID organizationId,

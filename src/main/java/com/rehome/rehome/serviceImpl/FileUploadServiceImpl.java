@@ -6,10 +6,12 @@ import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.service.FileStorageService;
 import com.rehome.rehome.service.FileUploadService;
+import com.rehome.rehome.service.ProductImageValidator;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,14 +36,17 @@ public class FileUploadServiceImpl implements FileUploadService {
     private static final byte[] MAGIC_PDF = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
     private final FileStorageService fileStorageService;
+    private final ProductImageValidator productImageValidator;
     private final long maxFileSizeBytes;
     private final int maxFilesPerRequest;
 
     public FileUploadServiceImpl(
             FileStorageService fileStorageService,
+            ProductImageValidator productImageValidator,
             @Value("${app.storage.max-file-size-bytes:10485760}") long maxFileSizeBytes,
             @Value("${app.storage.max-files-per-request:10}") int maxFilesPerRequest) {
         this.fileStorageService = fileStorageService;
+        this.productImageValidator = productImageValidator;
         this.maxFileSizeBytes = maxFileSizeBytes;
         this.maxFilesPerRequest = maxFilesPerRequest;
     }
@@ -51,7 +56,9 @@ public class FileUploadServiceImpl implements FileUploadService {
         if (folder == null) {
             throw new AppException(ErrorCode.INVALID_UPLOAD_FOLDER);
         }
-        return store(file, folder, read(file, folder));
+        byte[] content = read(file, folder);
+        validateProductImage(content, file, folder);
+        return store(file, folder, content);
     }
 
     @Override
@@ -70,6 +77,14 @@ public class FileUploadServiceImpl implements FileUploadService {
         List<byte[]> contents = new ArrayList<>(files.size());
         for (MultipartFile file : files) {
             contents.add(read(file, folder));
+        }
+
+        for (int i = 0; i < files.size(); i++) {
+            try {
+                validateProductImage(contents.get(i), files.get(i), folder);
+            } catch (AppException failure) {
+                throw new AppException(failure.getErrorCode(), Map.of("fileIndex", i));
+            }
         }
 
         List<UploadedFileResponse> uploaded = new ArrayList<>(files.size());
@@ -114,6 +129,12 @@ public class FileUploadServiceImpl implements FileUploadService {
         return content;
     }
 
+    private void validateProductImage(byte[] content, MultipartFile file, UploadFolder folder) {
+        if (folder == UploadFolder.PRODUCTS) {
+            productImageValidator.validate(content, normalizeContentType(file.getContentType()));
+        }
+    }
+
     private UploadedFileResponse store(MultipartFile file, UploadFolder folder, byte[] content) {
         String contentType = normalizeContentType(file.getContentType());
         // Tên file do client đặt không dùng làm path (tránh path traversal và trùng tên) -> UUID
@@ -135,7 +156,7 @@ public class FileUploadServiceImpl implements FileUploadService {
         }
         int separator = contentType.indexOf(';');
         String base = separator < 0 ? contentType : contentType.substring(0, separator);
-        return base.trim().toLowerCase();
+        return base.trim().toLowerCase(Locale.ROOT);
     }
 
     private boolean matchesMagicBytes(byte[] content, String contentType) {

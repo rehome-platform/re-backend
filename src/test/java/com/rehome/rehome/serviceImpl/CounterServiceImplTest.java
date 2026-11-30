@@ -66,6 +66,19 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class CounterServiceImplTest {
+    @Test void getTasks_restoresAuthoritativeIdentityAfterRefresh() {
+        when(memberProfileRepository.existsById(memberId)).thenReturn(true);
+        var identity = CounterIdentityConfirmation.builder().accountId(memberId).confirmedBy(moderator)
+                .confirmedAt(Instant.now().minusSeconds(30)).expiresAt(Instant.now().plusSeconds(600)).build();
+        when(identityConfirmationRepository.findById(memberId)).thenReturn(Optional.of(identity));
+        var tasks = service.getTasks(memberId);
+        assertThat(tasks.isIdentityConfirmed()).isTrue();
+        assertThat(tasks.getIdentityExpiresAt()).isEqualTo(identity.getExpiresAt());
+        assertThat(tasks.getIdentityConfirmedBy()).isEqualTo(moderator.getId());
+        identity.setExpiresAt(Instant.now().minusSeconds(1));
+        assertThat(service.getTasks(memberId).isIdentityConfirmed()).isFalse();
+    }
+
 
     @Mock private MemberProfileRepository memberProfileRepository;
     @Mock private ConsignmentFormRepository consignmentFormRepository;
@@ -108,7 +121,8 @@ class CounterServiceImplTest {
                 .confirmedBy(moderator)
                 .build();
 
-        // Mặc định: danh tính đã được xác nhận và còn hạn. Từng test bàn giao sẽ ghi đè khi cần.
+
+    // Mặc định: danh tính đã được xác nhận và còn hạn. Từng test bàn giao sẽ ghi đè khi cần.
         lenient().when(identityConfirmationRepository.findById(memberId)).thenReturn(Optional.of(validConfirmation));
     }
 

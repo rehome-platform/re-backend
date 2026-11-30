@@ -41,6 +41,50 @@ public class SkuLabelPdfServiceImpl implements SkuLabelPdfService {
         return render(product);
     }
 
+    @Override
+    public byte[] generateA4(java.util.List<Product> products) {
+        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            if (products == null || products.isEmpty() || products.size() > 100) {
+                throw new com.rehome.rehome.exception.BadRequestException("Cần từ 1 đến 100 sản phẩm để in tem.");
+            }
+            BaseFont regular = loadBaseFont(FONT_REGULAR);
+            BaseFont bold = loadBaseFont(FONT_BOLD);
+            Document doc = new Document(com.lowagie.text.PageSize.A4, 18, 18, 18, 18);
+            PdfWriter.getInstance(doc, out);
+            doc.open();
+            com.lowagie.text.pdf.PdfPTable table = new com.lowagie.text.pdf.PdfPTable(3);
+            table.setWidthPercentage(100);
+            table.setSplitRows(false);
+            for (Product product : products) {
+                com.lowagie.text.pdf.PdfPCell cell = new com.lowagie.text.pdf.PdfPCell();
+                cell.setFixedHeight(154);
+                cell.setPadding(6);
+                cell.setHorizontalAlignment(Element.ALIGN_CENTER);
+                Image qr = Image.getInstance(qrPng(product.getId()));
+                qr.scaleToFit(70, 70);
+                qr.setAlignment(Element.ALIGN_CENTER);
+                cell.addElement(qr);
+                Paragraph sku = new Paragraph(product.getId(), new Font(bold, 10));
+                sku.setAlignment(Element.ALIGN_CENTER); cell.addElement(sku);
+                Paragraph name = new Paragraph(truncate(product.getName(), MAX_NAME_LENGTH), new Font(regular, 8));
+                name.setAlignment(Element.ALIGN_CENTER); cell.addElement(name);
+                if (product.getSize() != null && !product.getSize().isBlank()) {
+                    Paragraph size = new Paragraph("Size: " + product.getSize(), new Font(regular, 8));
+                    size.setAlignment(Element.ALIGN_CENTER); cell.addElement(size);
+                }
+                table.addCell(cell);
+            }
+            table.completeRow();
+            doc.add(table);
+            doc.close();
+            return out.toByteArray();
+        } catch (AppException | com.rehome.rehome.exception.BadRequestException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AppException(ErrorCode.SKU_LABEL_GENERATION_FAILED);
+        }
+    }
+
     // package-private để test riêng phần render
     byte[] render(Product p) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {

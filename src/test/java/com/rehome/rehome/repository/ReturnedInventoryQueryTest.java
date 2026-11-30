@@ -40,6 +40,7 @@ class ReturnedInventoryQueryTest {
     @Autowired ProductRepository productRepository;
     @Autowired ReturnRequestRepository returnRequestRepository;
     @Autowired OrderItemRepository orderItemRepository;
+    @Autowired OrderRepository orderRepository;
 
     Account sellerA;
     Account sellerB;
@@ -322,5 +323,32 @@ class ReturnedInventoryQueryTest {
         assertThat(byProduct.get(first.getId()).getDegraded()).isNull();
         assertThat(byProduct.get(second.getId()).getDegraded()).isTrue();
         assertThat(byProduct.get(second.getId()).getItemAction()).isEqualTo(com.rehome.rehome.entity.enums.ReturnedItemAction.RETURN_TO_SELLER);
+    }
+
+    @Test void unprintedLabelsPersistAcrossDaysAndExcludePrintedProducts() {
+        var old=persistProduct("OLD-LABEL",sellerA);
+        persistProduct("NEW-LABEL",sellerA);
+        var printed=persistProduct("PRINTED-LABEL",sellerA);
+        printed.setLabelPrintedAt(Instant.now());
+        em.flush();
+        Instant threeDaysAgo=Instant.now().minusSeconds(3*86400);
+        em.createQuery("update Product p set p.createdAt = :date where p.id = :id")
+                .setParameter("date",threeDaysAgo).setParameter("id",old.getId()).executeUpdate();
+        em.clear();
+        var page=productRepository.findUnprintedLabels(warehouse.getId(),java.util.List.of(ProductStatus.ON_SALE),
+                org.springframework.data.domain.PageRequest.of(0,20));
+        assertThat(page.getContent()).extracting(Product::getId).containsExactlyInAnyOrder("OLD-LABEL","NEW-LABEL");
+        assertThat(page.getContent().stream().filter(p -> p.getId().equals("OLD-LABEL")).findFirst().orElseThrow().getCreatedAt())
+                .isBefore(Instant.now().minusSeconds(86400));
+    }
+
+    @Test void packingRecoverySelectsOnlyPackedOrdersAwaitingHandover() {
+        var waiting=persistOrder("PACKED-WAIT",OrderStatus.PACKED,Instant.now());
+        var handedOver=persistOrder("PACKED-HANDED",OrderStatus.PACKED,Instant.now());
+        handedOver.setHandedOverAt(Instant.now());
+        persistOrder("SHIPPING-OLD",OrderStatus.SHIPPING,Instant.now());
+        em.flush();em.clear();
+        assertThat(orderRepository.findPackedAwaitingHandover(warehouse)).extracting(Order::getId)
+                .containsExactly(waiting.getId());
     }
 }

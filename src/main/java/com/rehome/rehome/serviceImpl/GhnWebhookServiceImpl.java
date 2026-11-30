@@ -46,6 +46,7 @@ public class GhnWebhookServiceImpl implements GhnWebhookService {
     private final OrderRepository orderRepository;
     private final OrderTrackingEventRepository orderTrackingEventRepository;
     private final OrderService orderService;
+    private final com.rehome.rehome.service.QueueService queueService;
     private final ReturnRequestService returnRequestService;
     private final SystemConfigReader systemConfigReader;
 
@@ -85,6 +86,7 @@ public class GhnWebhookServiceImpl implements GhnWebhookService {
         if (order.getStatus() == OrderStatus.PACKED
                 && java.util.Set.of("picked", "storing", "transporting", "sorting", "delivering", "delivered").contains(status)) {
             order.setStatus(OrderStatus.SHIPPING);
+            queueService.dequeue(com.rehome.rehome.entity.enums.QueueType.PACKING, order.getId().toString());
             businessNotifications.order(order, "Đơn hàng đang được giao", "đang được giao · Mã GHN " + payload.getOrderCode() + ".");
             if (order.getHandedOverAt() == null) order.setHandedOverAt(occurredAt);
             orderRepository.save(order);

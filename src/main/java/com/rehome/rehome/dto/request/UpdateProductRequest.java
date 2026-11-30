@@ -8,8 +8,13 @@ import java.util.UUID;
 
 public record UpdateProductRequest(@NotBlank @Size(max = 255) String name,
         @NotNull List<@NotBlank @Size(max = 2048) String> photoUrls,
-        UUID categoryId) {
+        UUID categoryId,
+        @Size(max = 100) String color,
+        @Size(max = 10000) String description) {
+    public UpdateProductRequest(String name, List<String> photoUrls, UUID categoryId) {
+        this(name, photoUrls, categoryId, null, null);
+    }
     public UpdateProductRequest(String name, List<String> photoUrls) {
-        this(name, photoUrls, null);
+        this(name, photoUrls, null, null, null);
     }
 }

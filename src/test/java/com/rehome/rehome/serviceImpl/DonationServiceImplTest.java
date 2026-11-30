@@ -123,6 +123,39 @@ class DonationServiceImplTest {
     }
 
     @Test
+    void recordDonation_rejectsMoreThanFivePhotosBeforeSaving() {
+        UUID warehouseId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        when(warehouseRepository.findById(warehouseId)).thenReturn(Optional.of(
+                Warehouse.builder().id(warehouseId).build()));
+        stubCampaignServingWarehouse(campaignId, warehouseId);
+        var urls = java.util.stream.IntStream.range(0, 6)
+                .mapToObj(i -> "http://localhost:8080/files/donations/" + i + ".jpg").toList();
+
+        assertThatThrownBy(() -> service.recordDonation(moderator(warehouseId), warehouseId,
+                new CreateDonationRequest(campaignId.toString(), null, true, "Áo khoác", urls)))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("5 ảnh");
+        verify(donationRepository, never()).save(any());
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
+    void recordDonation_rejectsExternalPhotoUrlBeforeSaving() {
+        UUID warehouseId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        when(warehouseRepository.findById(warehouseId)).thenReturn(Optional.of(
+                Warehouse.builder().id(warehouseId).build()));
+        stubCampaignServingWarehouse(campaignId, warehouseId);
+
+        assertThatThrownBy(() -> service.recordDonation(moderator(warehouseId), warehouseId,
+                new CreateDonationRequest(campaignId.toString(), null, true, "Áo khoác",
+                        List.of("https://untrusted.example/garment.jpg"))))
+                .isInstanceOf(BadRequestException.class).hasMessageContaining("URL ảnh");
+        verify(donationRepository, never()).save(any());
+        verifyNoInteractions(notificationService);
+    }
+
+    @Test
     void recordDonation_preservesPhotoOrder() {
         UUID warehouseId = UUID.randomUUID();
         UUID campaignId = UUID.randomUUID();

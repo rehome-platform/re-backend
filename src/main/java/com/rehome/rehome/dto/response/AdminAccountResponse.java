@@ -25,5 +25,7 @@ public class AdminAccountResponse {
     private final String code;
     // null khi không bị khoá
     private final String banReason;
+    private final boolean banSuggestionDismissed;
+    private final Instant banSuggestionDismissedAt;
     private final Instant createdAt;
 }

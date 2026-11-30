@@ -27,6 +27,7 @@ public class ProductDetailResponse {
     private String categoryName;
     // TOP / BOTTOM / DRESS lấy từ danh mục, để FE biết món vào slot nào khi mở phòng thử đồ
     private TryOnSlot tryonSlot;
+    private String color;
     private String size;
     private String condition;
     private String description;

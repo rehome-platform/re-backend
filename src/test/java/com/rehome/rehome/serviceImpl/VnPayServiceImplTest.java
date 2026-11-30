@@ -196,6 +196,120 @@ class VnPayServiceImplTest {
         return params;
     }
 
+    @Test
+    void handleIpn_signedSuccess_updatesAllPaymentsAndDelegatesOrderTransition() throws Exception {
+        Payment first = pendingPayment(order1, "BATCH-1", "150000");
+        Payment second = pendingPayment(order2, "BATCH-1", "250000");
+        when(paymentRepository.findAllByVnpTxnRef("BATCH-1")).thenReturn(List.of(first, second));
+
+        var result = vnPayService.handleIpn(signedParams("BATCH-1", 40000000L, "00", "TX-1"));
+
+        assertThat(result.rspCode()).isEqualTo("00");
+        for (Payment payment : List.of(first, second)) {
+            assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+            assertThat(payment.getPaidAt()).isNotNull();
+            assertThat(payment.getVnpTransactionNo()).isEqualTo("TX-1");
+            verify(paymentRepository).save(payment);
+            verify(orderService).applyGatewayPaymentSuccess(eq(payment.getOrder().getId()),
+                    eq(OrderPaymentMethod.VNPAY), anyString());
+        }
+    }
+
+    @Test
+    void handleIpn_signedPaymentFailure_recordsFailureWithoutPayingOrder() throws Exception {
+        Payment payment = pendingPayment(order1, "PAY-FAILED", "150000");
+        when(paymentRepository.findAllByVnpTxnRef("PAY-FAILED")).thenReturn(List.of(payment));
+
+        var result = vnPayService.handleIpn(signedParams("PAY-FAILED", 15000000L, "24", "TX-2"));
+
+        assertThat(result.rspCode()).isEqualTo("00");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
+        assertThat(payment.getPaidAt()).isNull();
+        verify(paymentRepository).save(payment);
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void handleIpn_membershipReference_routesToMembershipService() throws Exception {
+        when(membershipService.applyVnPayResult("SUB-123", "00", "TX-SUB")).thenReturn(true);
+
+        var result = vnPayService.handleIpn(signedParams("SUB-123", 5900000L, "00", "TX-SUB"));
+
+        assertThat(result.rspCode()).isEqualTo("00");
+        verify(membershipService).applyVnPayResult("SUB-123", "00", "TX-SUB");
+        verifyNoInteractions(paymentRepository, orderService, itemWithdrawalRequestService);
+    }
+
+    @Test
+    void handleIpn_withdrawalReference_routesToWithdrawalService() throws Exception {
+        when(paymentRepository.findAllByVnpTxnRef("WITHDRAWAL-123")).thenReturn(List.of());
+        when(itemWithdrawalRequestService.applyVnPayFeePaymentResult("WITHDRAWAL-123", "00", "TX-W"))
+                .thenReturn(true);
+
+        var result = vnPayService.handleIpn(signedParams("WITHDRAWAL-123", 2000000L, "00", "TX-W"));
+
+        assertThat(result.rspCode()).isEqualTo("00");
+        verify(itemWithdrawalRequestService).applyVnPayFeePaymentResult("WITHDRAWAL-123", "00", "TX-W");
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void handleIpn_unknownReference_returnsOrderNotFound() throws Exception {
+        when(paymentRepository.findAllByVnpTxnRef("UNKNOWN")).thenReturn(List.of());
+
+        var result = vnPayService.handleIpn(signedParams("UNKNOWN", 15000000L, "00", "TX-U"));
+
+        assertThat(result.rspCode()).isEqualTo("01");
+        verify(paymentRepository, org.mockito.Mockito.never()).save(any());
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void handleIpn_alreadyConfirmed_isIdempotent() throws Exception {
+        Payment payment = pendingPayment(order1, "DUPLICATE", "150000");
+        payment.setStatus(PaymentStatus.SUCCESS);
+        when(paymentRepository.findAllByVnpTxnRef("DUPLICATE")).thenReturn(List.of(payment));
+
+        var result = vnPayService.handleIpn(signedParams("DUPLICATE", 15000000L, "00", "TX-D"));
+
+        assertThat(result.rspCode()).isEqualTo("02");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        verify(paymentRepository, org.mockito.Mockito.never()).save(any());
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void handleIpn_amountMismatch_doesNotApplyPayment() throws Exception {
+        Payment payment = pendingPayment(order1, "WRONG-AMOUNT", "150000");
+        when(paymentRepository.findAllByVnpTxnRef("WRONG-AMOUNT")).thenReturn(List.of(payment));
+
+        var result = vnPayService.handleIpn(signedParams("WRONG-AMOUNT", 1L, "00", "TX-A"));
+
+        assertThat(result.rspCode()).isEqualTo("04");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        verify(paymentRepository, org.mockito.Mockito.never()).save(any());
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void handleIpn_signedNonNumericAmount_doesNotApplyPayment() throws Exception {
+        Payment payment = pendingPayment(order1, "BAD-AMOUNT", "150000");
+        when(paymentRepository.findAllByVnpTxnRef("BAD-AMOUNT")).thenReturn(List.of(payment));
+        var params = signedParams("BAD-AMOUNT", 15000000L, "00", "TX-N");
+        params.put("vnp_Amount", "not-a-number");
+        var fields = new HashMap<>(params);
+        fields.remove("vnp_SecureHash");
+        fields.remove("vnp_SecureHashType");
+        params.put("vnp_SecureHash", hmacSha512(HASH_SECRET, hashData(fields)));
+
+        var result = vnPayService.handleIpn(params);
+
+        assertThat(result.rspCode()).isEqualTo("04");
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        verify(paymentRepository, org.mockito.Mockito.never()).save(any());
+        verifyNoInteractions(orderService);
+    }
+
     private Payment pendingPayment(Order order, String txnRef, String amount) {
         return Payment.builder()
                 .order(order)

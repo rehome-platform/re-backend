@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, UUID> {
+
     interface ProductReturnReference {
         String getProductId();
         UUID getReturnRequestId();
@@ -38,6 +39,7 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, UU
     Optional<ReturnRequest> findByIdForUpdate(@Param("id") UUID id);
 
     Optional<ReturnRequest> findByGhnReturnTrackingCode(String ghnReturnTrackingCode);
+    Optional<ReturnRequest> findByGhnReshipTrackingCode(String ghnReshipTrackingCode);
 
     boolean existsByOrder_IdAndStatusIn(UUID orderId, List<ReturnRequestStatus> statuses);
 

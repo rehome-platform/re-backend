@@ -132,6 +132,7 @@ public enum ErrorCode {
     PRODUCT_UPDATE_CONFLICT(HttpStatus.CONFLICT, "Trạng thái hoặc đơn hàng hiện tại không cho phép cập nhật sản phẩm."),
     PRODUCT_NOT_IN_YOUR_WAREHOUSE(HttpStatus.FORBIDDEN, "Sản phẩm không thuộc kho bạn quản lý."),
     // API 39 - tem SKU
+    RETURN_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu trả hàng."),
     SKU_LABEL_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file PDF tem SKU."),
     PHONE_TAKEN(HttpStatus.CONFLICT, "Số điện thoại này đã được sử dụng."),
     // Vi phạm CHECK / NOT NULL ở DB (dữ liệu hoặc schema lệch với code), chi tiết nằm trong log server
@@ -184,6 +185,10 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "File vượt quá kích thước cho phép."),
     FILE_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Định dạng file không được hỗ trợ."),
     FILE_CONTENT_MISMATCH(HttpStatus.BAD_REQUEST, "Nội dung file không khớp với định dạng khai báo."),
+    PRODUCT_IMAGE_NOT_CLOTHING(HttpStatus.BAD_REQUEST,
+            "Ảnh sản phẩm phải hiển thị rõ quần hoặc áo. Vui lòng chọn ảnh khác."),
+    PRODUCT_IMAGE_VALIDATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "Chưa thể kiểm tra ảnh sản phẩm. Vui lòng thử lại sau."),
     INVALID_UPLOAD_FOLDER(HttpStatus.BAD_REQUEST, "folder không hợp lệ."),
     TOO_MANY_FILES(HttpStatus.BAD_REQUEST, "Vượt quá số file cho phép trong một lần upload."),
     FILE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu file. Vui lòng thử lại."),

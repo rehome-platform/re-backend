@@ -93,6 +93,7 @@ public class QueueItemResponse {
             QueueItem q, Order order, int itemCount, long waitingMinutes) {
         QueueItemResponse response = from(q);
         response.setOrderNo(order.getOrderNo());
+        response.setStatus(order.getStatus().name());
         response.setRecipientName(order.getShippingRecipientName());
         response.setItemCount(itemCount);
         response.setOrderCreatedAt(order.getCreatedAt());

@@ -1064,6 +1064,16 @@ class ReturnRequestServiceImplTest {
 
     @Nested
     class ChooseInvalidReturn {
+        @Test void existingReshipmentCannotSwitchToPickup() throws Exception {
+            var rr=givenReturnRequest(ReturnRequestStatus.INVALID);
+            rr.setGhnReshipTrackingCode("RS-SENT");
+            InvalidReturnChoiceRequest req=mock(InvalidReturnChoiceRequest.class);
+            stubChoice(req,"WAREHOUSE_PICKUP");
+            assertThatThrownBy(() -> service.chooseInvalidReturn(EMAIL,RR_ID,req))
+                    .isInstanceOf(ConflictException.class).hasMessageContaining("Đã tạo vận đơn");
+            verify(returnRequestRepository,never()).save(any());
+        }
+
 
         @Test
         void nullRequest_throwsBadRequest() {
@@ -1157,6 +1167,16 @@ class ReturnRequestServiceImplTest {
 
     @Nested
     class ApplyGhnReturnStatus {
+        @Test void reshipDeliveredDoesNotEnterInboundRefundFlow() {
+            var rr=givenReturnRequest(ReturnRequestStatus.INVALID);
+            rr.setGhnReshipTrackingCode("RS-SENT");
+            when(returnRequestRepository.findByGhnReshipTrackingCode("RS-SENT")).thenReturn(Optional.of(rr));
+            assertThat(service.applyGhnReturnStatus("RS-SENT","delivered",null)).isTrue();
+            assertThat(rr.getReshipDeliveredAt()).isNotNull();
+            assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.INVALID);
+            verifyNoInteractions(orderService);
+        }
+
 
         private static final String CODE = "GHN-RT-1";
 

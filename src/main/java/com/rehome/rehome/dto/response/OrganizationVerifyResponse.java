@@ -18,6 +18,7 @@ import java.time.Instant;
 public class OrganizationVerifyResponse {
     private String id;
     private VerificationStatus verificationStatus;
+    private String verificationNote;
     private String verifiedBy;
     private Instant verifiedAt;
 }

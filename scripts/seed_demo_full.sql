@@ -291,7 +291,7 @@ INSERT INTO organization_documents (id, organization_id, doc_type, doc_number, i
 INSERT INTO organization_legal_change_requests (id, organization_id, proposed_changes, status,
                                                 reject_reason, reviewed_by, reviewed_at, created_at) VALUES
 ('2c000000-0000-4000-8000-000000000001', '2a000000-0000-4000-8000-000000000031',
- '{"legalName": "Trung tâm Bảo trợ Xã hội Ánh Dương", "address": "25 Lê Duẩn, Phường Bến Thành, TP. Hồ Chí Minh", "contactPhone": "0900000131"}'::jsonb,
+ '{"legalName": "Trung tâm Bảo trợ Xã hội Ánh Dương - Chi nhánh cộng đồng", "representative": {"position": "Giám đốc điều hành"}}'::jsonb,
  'PENDING', NULL, NULL, NULL, now() - interval '2 days');
 
 

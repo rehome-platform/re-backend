@@ -147,6 +147,8 @@ public class ProductServiceImpl implements ProductService {
                     .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND));
             product.setCategory(category);
         }
+        if (request.color() != null) product.setColor(request.color().strip());
+        if (request.description() != null) product.setDescription(request.description().strip());
         product.setName(request.name().strip());
         productRepository.save(product);
         auditLogger.logOperation(moderator, "UPDATE_PRODUCT", "PRODUCT", id, "SUCCESS");
@@ -194,9 +196,10 @@ public class ProductServiceImpl implements ProductService {
                 .categoryId(product.getCategory().getId())
                 .categoryName(product.getCategory().getName())
                 .tryonSlot(product.getCategory().getTryonSlot())
+                .color(product.getColor())
                 .size(product.getSize())
                 .condition(product.getConditionNote())
-                .description(null)
+                .description(product.getDescription())
                 .inspectionDate(product.getConsignmentReceipt().getConfirmedAt())
                 .warehouseId(product.getWarehouse().getId())
                 .warehouseName(product.getWarehouse().getName())
@@ -654,6 +657,8 @@ public class ProductServiceImpl implements ProductService {
                 .brand(brand)
                 .name(request.getName().trim())
                 .size(size)
+                .color(request.getColor() == null ? null : request.getColor().strip())
+                .description(request.getDescription() == null ? form.getDescription() : request.getDescription().strip())
                 .conditionNote(receipt.getConditionNote())
                 .currentPrice(receipt.getAgreedPrice())
                 .status(ProductStatus.ON_SALE)
@@ -736,6 +741,7 @@ public class ProductServiceImpl implements ProductService {
                         product.getId(), ACTIVE_WITHDRAWAL_STATUSES).orElse(null) : null;
 
         return ProductSkuLookupResponse.builder()
+                .labelPrintedAt(product.getLabelPrintedAt())
                 .activeWithdrawalId(activeWithdrawal == null ? null : activeWithdrawal.getId())
                 .activeWithdrawalStatus(activeWithdrawal == null ? null : activeWithdrawal.getStatus())
                 .id(product.getId())
@@ -745,7 +751,9 @@ public class ProductServiceImpl implements ProductService {
                 .categoryId(product.getCategory().getId())
                 .categoryName(product.getCategory().getName())
                 .tryonSlot(product.getCategory().getTryonSlot())
+                .color(product.getColor())
                 .size(product.getSize())
+                .description(product.getDescription())
                 .conditionNote(product.getConditionNote())
                 .currentPrice(product.getCurrentPrice())
                 .originalPrice(receipt.getAgreedPrice())
@@ -805,6 +813,7 @@ public class ProductServiceImpl implements ProductService {
             Category category = p.getCategory();
             ItemWithdrawalRequest activeWithdrawal = activeWithdrawals.get(p.getId());
             return InventoryItemResponse.builder()
+                .labelPrintedAt(p.getLabelPrintedAt())
                 .activeWithdrawalId(activeWithdrawal == null ? null : activeWithdrawal.getId())
                 .activeWithdrawalStatus(activeWithdrawal == null ? null : activeWithdrawal.getStatus())
                 .id(p.getId())

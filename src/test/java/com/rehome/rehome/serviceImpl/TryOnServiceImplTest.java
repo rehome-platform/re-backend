@@ -81,6 +81,26 @@ class TryOnServiceImplTest {
     @InjectMocks
     private TryOnServiceImpl tryOnService;
 
+    @Test
+    void createImage_uncachedOutfitWithoutQuota_rejectsBeforeGeneration() {
+        Product top = product(TOP_ID, TryOnSlot.TOP, ProductStatus.ON_SALE);
+        Product bottom = product(BOTTOM_ID, TryOnSlot.BOTTOM, ProductStatus.ON_SALE);
+        when(productRepository.findWithCategoryByIdIn(anyCollection())).thenReturn(List.of(top, bottom));
+        when(productPhotoRepository.findByProduct_IdInOrderByDisplayOrderAscIdAsc(anyCollection()))
+                .thenReturn(List.of(photo(top, TOP_PHOTO_URL), photo(bottom, BOTTOM_PHOTO_URL)));
+        when(fileStorageService.loadByUrl(anyString())).thenReturn(Optional.of(TOP_BYTES));
+        when(aiTryOnQuotaGuard.assertCanGenerate(member.getId()))
+                .thenThrow(new AppException(ErrorCode.TRYON_IMAGE_QUOTA_EXCEEDED));
+
+        AppException error = assertThrows(AppException.class, () -> tryOnService.createImage(member,
+                request(TryOnModelType.FEMALE, TOP_ID, BOTTOM_ID, null)));
+
+        assertEquals(ErrorCode.TRYON_IMAGE_QUOTA_EXCEEDED, error.getErrorCode());
+        verifyNoInteractions(tryOnImageGenerator);
+        verify(tryOnImageRepository, never()).save(any());
+        verify(sharedAssetRepository, never()).saveAndFlush(any());
+    }
+
     private Account member;
     @Test
     void createImage_concurrentRequestIsRejectedAndLockReleasedAfterFailure() throws Exception {

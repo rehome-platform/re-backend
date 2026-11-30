@@ -24,6 +24,9 @@ public class Brand {
     @Column(name = "name", nullable = false, length = 255)
     private String name;
 
+    @Column(name = "country", length = 100)
+    private String country;
+
     // ACTIVE / HIDDEN — ẩn thì không nhận ký gửi mới, dữ liệu cũ vẫn giữ
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)

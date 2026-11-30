@@ -21,14 +21,14 @@ class ProductImageValidatorTest {
     private final byte[] image = {1, 2, 3};
 
     @ParameterizedTest
-    @EnumSource(value = ImageKind.class, names = {"TOP", "BOTTOM"})
-    void onlyShirtsAndPantsAreAccepted(ImageKind kind) {
+    @EnumSource(value = ImageKind.class, names = {"TOP", "BOTTOM", "DRESS"})
+    void allSupportedGarmentsAreAccepted(ImageKind kind) {
         when(gemini.classify(image, "image/jpeg")).thenReturn(kind);
         assertThatCode(() -> validator.validate(image, "image/jpeg")).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
-    @EnumSource(value = ImageKind.class, names = {"DRESS", "OTHER", "UNCERTAIN"})
+    @EnumSource(value = ImageKind.class, names = {"OTHER", "UNCERTAIN"})
     void otherAndUnclearImagesAreRejected(ImageKind kind) {
         when(gemini.classify(image, "image/jpeg")).thenReturn(kind);
         assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
@@ -36,18 +36,21 @@ class ProductImageValidatorTest {
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_NOT_CLOTHING));
     }
 
-    @Test void missingVerdictIsNeverAccepted() {
+    @Test void missingVerdictDoesNotBlockUpload() {
         when(gemini.classify(image, "image/jpeg")).thenReturn(null);
-        assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
-                .isInstanceOfSatisfying(AppException.class,
-                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
     }
 
-    @Test void geminiFailureIsPropagatedInsteadOfAcceptingImage() {
+    @Test void providerUnavailableDoesNotBlockUpload() {
         when(gemini.classify(image, "image/jpeg"))
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
+    }
+
+    @Test void fileSizeAndOtherApplicationErrorsAreNotIgnored() {
+        when(gemini.classify(image, "image/jpeg")).thenThrow(new AppException(ErrorCode.FILE_TOO_LARGE));
         assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
                 .isInstanceOfSatisfying(AppException.class,
-                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FILE_TOO_LARGE));
     }
 }

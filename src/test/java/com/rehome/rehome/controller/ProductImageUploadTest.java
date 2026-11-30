@@ -11,6 +11,10 @@ import com.rehome.rehome.serviceImpl.FileUploadServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.web.client.RestClient;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
@@ -36,9 +40,10 @@ class ProductImageUploadTest {
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
     }
 
-    @Test
-    void validGarmentReturnsExistingUploadedFilePayload() throws Exception {
-        when(gemini.classify(any(), eq("image/jpeg"))).thenReturn(ImageKind.TOP);
+    @ParameterizedTest
+    @EnumSource(value = ImageKind.class, names = {"TOP", "BOTTOM", "DRESS"})
+    void validGarmentReturnsExistingUploadedFilePayload(ImageKind kind) throws Exception {
+        when(gemini.classify(any(), eq("image/jpeg"))).thenReturn(kind);
         when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/shirt.jpg");
 
         mvc.perform(multipart("/uploads").file(image("file", "shirt.jpg")).param("folder", "PRODUCTS"))
@@ -50,10 +55,10 @@ class ProductImageUploadTest {
     }
 
     @Test
-    void dressReturnsSpecific400CodeWithoutStoringFile() throws Exception {
-        when(gemini.classify(any(), anyString())).thenReturn(ImageKind.DRESS);
+    void nonClothingReturnsSpecific400CodeWithoutStoringFile() throws Exception {
+        when(gemini.classify(any(), anyString())).thenReturn(ImageKind.OTHER);
 
-        mvc.perform(multipart("/uploads").file(image("file", "dress.jpg")).param("folder", "PRODUCTS"))
+        mvc.perform(multipart("/uploads").file(image("file", "bicycle.jpg")).param("folder", "PRODUCTS"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.isSuccess").value(false))
                 .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_NOT_CLOTHING"))
                 .andExpect(jsonPath("$.message").value(ErrorCode.PRODUCT_IMAGE_NOT_CLOTHING.getDefaultMessage()));
@@ -61,16 +66,29 @@ class ProductImageUploadTest {
     }
 
     @Test
-    void batchProviderFailureReturns503AndFailedIndexWithoutStoringFiles() throws Exception {
+    void batchProviderFailureAllowsBothImagesToBeStored() throws Exception {
         when(gemini.classify(any(), anyString())).thenReturn(ImageKind.TOP)
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/image.jpg");
 
         mvc.perform(multipart("/uploads/batch").file(image("files", "first.jpg"))
                         .file(image("files", "second.jpg")).param("folder", "PRODUCTS"))
-                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.isSuccess").value(false))
-                .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"))
-                .andExpect(jsonPath("$.result.fileIndex").value(1));
-        verifyNoInteractions(storage);
+                .andExpect(status().isOk()).andExpect(jsonPath("$.isSuccess").value(true))
+                .andExpect(jsonPath("$.result.length()").value(2));
+        verify(storage, times(2)).store(anyString(), any(), eq("image/jpeg"));
+    }
+
+    @Test
+    void missingApiKeyAllowsUploadWithoutCallingGemini() throws Exception {
+        var missingKeyClient = new GeminiProductImageClient(RestClient.builder(), new ObjectMapper(), "", "test-model", 3, 15);
+        var service = new FileUploadServiceImpl(storage, new ProductImageValidator(missingKeyClient), 1024, 3);
+        mvc = MockMvcBuilders.standaloneSetup(new FileUploadController(service))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/dress.jpg");
+
+        mvc.perform(multipart("/uploads").file(image("file", "dress.jpg")).param("folder", "PRODUCTS"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.url").value("https://cdn.test/dress.jpg"));
+        verifyNoInteractions(gemini);
     }
 
     @Test

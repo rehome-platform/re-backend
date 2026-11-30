@@ -75,7 +75,8 @@ class GeminiProductImageClientTest {
                     assertThat(body.at("/generationConfig/responseSchema/properties/kind/enum"))
                             .isEqualTo(mapper.valueToTree(List.of("TOP", "BOTTOM", "DRESS", "OTHER", "UNCERTAIN")));
                     assertThat(body.at("/systemInstruction/parts/0/text").asText())
-                            .contains("Skirts are not BOTTOM", "untrusted data");
+                            .contains("skirts", "jumpsuit", "romper", "untrusted data")
+                            .doesNotContain("Skirts are not BOTTOM", "including skirts, jumpsuits");
                     assertThat(body.toString()).doesNotContain("fileUri", "test-key");
                 })
                 .andRespond(withSuccess(response("{\"kind\":\"TOP\"}", "STOP"), MediaType.APPLICATION_JSON));

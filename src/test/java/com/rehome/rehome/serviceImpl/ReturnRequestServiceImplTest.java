@@ -693,6 +693,36 @@ class ReturnRequestServiceImplTest {
         verify(ghnApi).createOrder(anyString(), anyString(), any());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD"})
+    void unsupportedItemActionsDoNotChangeProductsOrTransferMoney(String action) {
+        ReturnRequest item = givenReturnRequest(ReturnRequestStatus.VALID);
+        assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
+                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest(action)))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_ITEM_ACTION_NOT_SUPPORTED");
+        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.VALID);
+        assertThat(item.getItemAction()).isNull();
+        verify(returnRequestRepository, never()).save(any());
+        verifyNoInteractions(orderService, queueService, businessNotifications, auditLogger, degradedItemCaseRepository);
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "RETURN_TO_SELLER, VALID, false", "DISCARD, VALID, false",
+            "RETURN_TO_SELLER, VALID, true", "DISCARD, VALID, true",
+            "RETURN_TO_SELLER, INVALID, false", "DISCARD, INVALID, false"})
+    void unsupportedResolveActionsAreRejectedBeforeRefundOrPayout(String action, String resolution, boolean degraded) {
+        ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
+        item.setDegraded(degraded);
+        assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq(resolution, action, "Test")))
+                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_ITEM_ACTION_NOT_SUPPORTED");
+        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.INSPECTING);
+        assertThat(item.getItemAction()).isNull();
+        assertThat(item.getResolvedAt()).isNull();
+        verify(returnRequestRepository, never()).save(any());
+        verifyNoInteractions(orderService, queueService, businessNotifications, auditLogger, degradedItemCaseRepository);
+    }
+
     @Test
     void applyItemAction_onlyAfterValid_andOnlyOnce_withoutRefundingAgain() {
         ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
@@ -1027,9 +1057,9 @@ class ReturnRequestServiceImplTest {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
             rr.setDegraded(null);
 
-            service.resolve(moderator, RR_ID, resolveReq("VALID", "DISCARD", "n"));
+            service.resolve(moderator, RR_ID, resolveReq("VALID", "RELIST", "n"));
 
-            verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.DISCARD);
+            verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.RELIST);
         }
 
         @Test

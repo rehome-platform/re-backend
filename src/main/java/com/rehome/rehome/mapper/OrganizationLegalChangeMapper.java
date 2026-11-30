@@ -29,6 +29,7 @@ public class OrganizationLegalChangeMapper {
             Set.of("docType", "docNumber", "issueDate", "issuingAuthority", "fileUrl");
 
     public boolean apply(JsonNode proposedChanges, OrganizationProfile profile) {
+        requireEffectiveChanges(proposedChanges, profile);
         requireKnownFields(proposedChanges, ALLOWED_FIELDS, "proposedChanges");
 
         boolean applied = false;
@@ -220,6 +221,14 @@ public class OrganizationLegalChangeMapper {
         return StringUtils.hasText(value) ? value.trim() : null;
     }
 
+    /** Reject a legal-change request that would leave the current profile unchanged. */
+    public void requireEffectiveChanges(JsonNode proposedChanges, OrganizationProfile profile) {
+        validate(proposedChanges);
+        if (!StringUtils.hasText(summarize(proposedChanges, profile).fieldChanged())) {
+            throw new BadRequestException("Không có thay đổi pháp lý hợp lệ so với hồ sơ hiện tại.");
+        }
+    }
+
     public LegalChangeSummary summarize(JsonNode proposedChanges, OrganizationProfile profile) {
         List<String> labels = new ArrayList<>();
         List<String> oldValues = new ArrayList<>();
@@ -292,13 +301,35 @@ public class OrganizationLegalChangeMapper {
                 }
             }
         }
-        addDiff(labels, oldValues, newValues, "Giấy tờ pháp lý", oldDisplay, String.join(", ", newTypes));
+        // Type alone misses a replaced PDF, changed document number, issuer or date.
+        List<DocumentValue> before = current == null ? List.of() : current.stream()
+                .map(d -> new DocumentValue(clean(d.getDocType()), clean(d.getDocNumber()), d.getIssueDate(),
+                        clean(d.getIssuingAuthority()), clean(d.getFileUrl())))
+                .sorted(java.util.Comparator.comparing(DocumentValue::toString)).toList();
+        List<DocumentValue> after = new ArrayList<>();
+        for (JsonNode item : node) {
+            if (!item.isObject()) continue;
+            after.add(new DocumentValue(clean(textOrNull(item, "docType")), clean(textOrNull(item, "docNumber")),
+                    parseIssueDate(item), clean(textOrNull(item, "issuingAuthority")), clean(textOrNull(item, "fileUrl"))));
+        }
+        after.sort(java.util.Comparator.comparing(DocumentValue::toString));
+        if (!before.equals(after)) {
+            labels.add("Giấy tờ pháp lý");
+            oldValues.add(oldDisplay);
+            newValues.add(String.join(", ", newTypes));
+        }
+    }
+
+    private record DocumentValue(String type, String number, LocalDate issueDate, String issuer, String fileUrl) {}
+
+    private static String clean(String value) {
+        return value == null ? "" : value.trim();
     }
 
     private void addDiff(List<String> labels, List<String> oldValues, List<String> newValues,
                           String label, String oldValue, String newValue) {
-        String oldDisplay = oldValue == null ? "" : oldValue;
-        String newDisplay = newValue == null ? "" : newValue;
+        String oldDisplay = clean(oldValue);
+        String newDisplay = clean(newValue);
         if (oldDisplay.equals(newDisplay)) {
             return;
         }

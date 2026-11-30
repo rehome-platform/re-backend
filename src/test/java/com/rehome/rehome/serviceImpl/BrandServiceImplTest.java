@@ -63,7 +63,10 @@ class BrandServiceImplTest {
         when(brandRepository.existsByNameIgnoreCase("Zara Paris")).thenReturn(false);
         when(brandRepository.save(any(Brand.class))).thenAnswer(i -> i.getArgument(0));
 
-        BrandResponse res = brandService.create(createReq("  Zara   Paris "));
+        CreateBrandRequest req = createReq("  Zara   Paris ");
+        req.setCountry("  France  ");
+        BrandResponse res = brandService.create(req);
+        assertEquals("France", res.getCountry());
 
         assertEquals("Zara Paris", res.getName());
         assertEquals(CatalogStatus.ACTIVE, res.getStatus());
@@ -88,12 +91,14 @@ class BrandServiceImplTest {
     void update_keepStatusWhenNull() {
         UUID id = UUID.randomUUID();
         Brand b = brand(id, "Zara", CatalogStatus.ACTIVE);
+        b.setCountry("Spain");
         when(brandRepository.findById(id)).thenReturn(Optional.of(b));
         when(brandRepository.existsByNameIgnoreCaseAndIdNot("Zara Home", id)).thenReturn(false);
 
         BrandResponse res = brandService.update(id, updateReq("  Zara  Home ", null));
 
         assertEquals("Zara Home", res.getName());
+        assertEquals("Spain", res.getCountry());
         assertEquals(CatalogStatus.ACTIVE, res.getStatus());
         verify(brandRepository).save(b);
     }

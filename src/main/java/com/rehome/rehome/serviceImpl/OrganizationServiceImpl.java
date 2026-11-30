@@ -389,6 +389,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         OrganizationProfile profile = organizationProfileRepository.findById(accountId)
                 .orElseThrow(() -> new AppException(ErrorCode.ORGANIZATION_PROFILE_NOT_FOUND));
 
+        organizationLegalChangeMapper.requireEffectiveChanges(proposedChanges, profile);
         OrganizationLegalChangeRequest legalChangeRequest = OrganizationLegalChangeRequest.builder()
                 .organization(profile)
                 .proposedChanges(proposedChanges)
@@ -445,6 +446,15 @@ public class OrganizationServiceImpl implements OrganizationService {
     @Override
     @Transactional
     public OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId) {
+        return verifyOrganization(moderator, organizationId, null);
+    }
+
+    @Override
+    @Transactional
+    public OrganizationVerifyResponse verifyOrganization(Account moderator, UUID organizationId, String note) {
+        if (note != null && note.length() > 4000) {
+            throw new BadRequestException("Ghi chú xác minh tối đa 4000 ký tự.");
+        }
         OrganizationProfile profile = organizationProfileRepository.findById(organizationId)
                 .orElseThrow(() -> new IllegalArgumentException(ORGANIZATION_NOT_FOUND));
 
@@ -453,6 +463,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         }
 
         requireCompleteDossier(profile);
+        profile.setVerificationNote(StringUtils.hasText(note) ? note.trim() : null);
 
         profile.setVerificationStatus(VerificationStatus.VERIFIED);
         profile.setVerifiedBy(moderator);
@@ -655,6 +666,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         return OrganizationVerifyResponse.builder()
                 .id(profile.getAccountId().toString())
                 .verificationStatus(profile.getVerificationStatus())
+                .verificationNote(profile.getVerificationNote())
                 .verifiedBy(profile.getVerifiedBy() == null ? null : profile.getVerifiedBy().getId().toString())
                 .verifiedAt(profile.getVerifiedAt())
                 .build();

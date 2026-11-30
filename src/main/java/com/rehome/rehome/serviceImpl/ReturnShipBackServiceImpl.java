@@ -17,6 +17,7 @@ import com.rehome.rehome.dto.response.ShipBackPaymentStatusResponse;
 import com.rehome.rehome.dto.response.VnPayIpnResult;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.NotificationType;
+import com.rehome.rehome.entity.enums.InvalidReturnChoice;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.entity.enums.ReturnRequestStatus;
 import com.rehome.rehome.entity.enums.Role;
@@ -35,6 +36,8 @@ import com.rehome.rehome.entity.marketplace.Wallet;
 import com.rehome.rehome.entity.marketplace.WalletTransaction;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.exception.BadRequestException;
+import com.rehome.rehome.exception.AppException;
+import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.exception.ConflictException;
 import com.rehome.rehome.exception.ForbiddenException;
 import com.rehome.rehome.exception.GhnException;
@@ -178,6 +181,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         return switch (method) {
             case WALLET -> payByWallet(buyer, returnRequest);
             case VNPAY -> payByVnPay(returnRequest, request.getRedirectUrl(), clientIp);
+            case GHN_RECIPIENT -> throw new BadRequestException("method phải là WALLET hoặc VNPAY.");
         };
     }
 
@@ -437,20 +441,53 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
     @Override
     @Transactional
     public ReturnRequestResponse ship(Account moderator, UUID returnRequestId) {
+        return createShipment(moderator, returnRequestId, false);
+    }
+
+    @Override
+    @Transactional
+    public ReturnRequestResponse shipWithRecipientFee(Account moderator, UUID returnRequestId) {
+        return createShipment(moderator, returnRequestId, true);
+    }
+
+    private ReturnRequestResponse createShipment(Account moderator, UUID returnRequestId, boolean allowRecipientFee) {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(returnRequestId)
-                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
+                .orElseThrow(() -> new AppException(ErrorCode.RETURN_REQUEST_NOT_FOUND));
 
         requireReturnWarehouse(moderator, returnRequest);
 
-        if (returnRequest.getStatus() != ReturnRequestStatus.INVALID
-                || returnRequest.getShipBackStatus() != ShipBackStatus.PAID) {
+        if (returnRequest.getStatus() != ReturnRequestStatus.INVALID) {
+            throw new ConflictException("Yêu cầu trả hàng không ở trạng thái không hợp lệ.", "RETURN_NOT_INVALID");
+        }
+        if (StringUtils.hasText(returnRequest.getShipBackTrackingCode())) {
+            return returnRequestService.getDetailForModerator(returnRequestId);
+        }
+        boolean prepaid = returnRequest.getShipBackStatus() == ShipBackStatus.PAID;
+        if (!prepaid && !allowRecipientFee) {
             throw new ConflictException(
                     "Yêu cầu gửi lại hàng chưa được thanh toán phí.", "RETURN_SHIP_BACK_NOT_PAID");
+        }
+        if (returnRequest.getInvalidReturnChoice() != InvalidReturnChoice.SHIP_BACK
+                || returnRequest.getPickedUpAt() != null || returnRequest.getResolvedAt() != null) {
+            throw new ConflictException("Người mua chưa chọn gửi lại hoặc đã nhận lại hàng.", "RETURN_RESHIPMENT_NOT_ALLOWED");
+        }
+        if (!prepaid) {
+            if (returnRequest.getShipBackStatus() != null && returnRequest.getShipBackStatus() != ShipBackStatus.AWAITING_PAYMENT) {
+                throw new ConflictException("Yêu cầu không còn chờ tạo vận đơn gửi lại.", "RETURN_RESHIPMENT_NOT_ALLOWED");
+            }
+            if (StringUtils.hasText(returnRequest.getShipBackVnpTxnRef())) {
+                throw new ConflictException("Đang có giao dịch VNPay trả phí gửi lại. Vui lòng kiểm tra giao dịch trước.",
+                        "RETURN_SHIP_BACK_PAYMENT_IN_PROGRESS");
+            }
+            if (returnRequest.getPickupDeadline() != null && !returnRequest.getPickupDeadline().isAfter(Instant.now())) {
+                throw new ConflictException("Đã quá hạn nhận lại hàng trả.", "RETURN_PICKUP_EXPIRED");
+            }
         }
 
         Order order = returnRequest.getOrder();
         List<OrderItem> items = orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(order.getId());
-        GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items);
+        if (items.isEmpty()) throw new ConflictException("Đơn hàng không có sản phẩm để gửi lại.", "ORDER_ITEMS_EMPTY");
+        GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items, prepaid ? 1 : 2);
 
         GhnCreateOrderResponse ghnResponse;
         try {
@@ -469,6 +506,10 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         returnRequest.setShipBackTrackingCode(trackingCode);
         returnRequest.setShipBackStatus(ShipBackStatus.SHIPPING);
         returnRequest.setShipBackShippedAt(Instant.now());
+        if (!prepaid) {
+            returnRequest.setShipBackPaymentMethod(ShipBackPaymentMethod.GHN_RECIPIENT);
+            returnRequest.setShipBackFeeDeadline(null);
+        }
         returnRequestRepository.save(returnRequest);
 
         queueService.dequeue(QueueType.RETURN_SHIP_BACK, returnRequest.getId().toString());
@@ -477,7 +518,8 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
 
         businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
                 "ReHome đã gửi lại hàng trả",
-                "đã gửi lại hàng qua GHN · Mã vận đơn: " + trackingCode + ".");
+                "đã gửi lại hàng qua GHN · Mã vận đơn: " + trackingCode + "."
+                        + (prepaid ? "" : " Vui lòng thanh toán cước vận chuyển trực tiếp cho GHN khi nhận hàng."));
 
         return returnRequestService.getDetailForModerator(returnRequestId);
     }
@@ -490,7 +532,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         }
     }
 
-    private GhnCreateOrderRequest buildShipBackOrderRequest(ReturnRequest returnRequest, List<OrderItem> items) {
+    private GhnCreateOrderRequest buildShipBackOrderRequest(ReturnRequest returnRequest, List<OrderItem> items, int paymentTypeId) {
         Order order = returnRequest.getOrder();
         Warehouse warehouse = order.getWarehouse();
 
@@ -499,12 +541,17 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         String toAddress = returnRequest.getShipBackAddressDetail();
         String toWardName = returnRequest.getShipBackWardName();
         String toProvinceName = returnRequest.getShipBackProvinceName();
+        String toDistrictName = null;
+        boolean isNewToAddress = true;
 
         if ((!StringUtils.hasText(toWardName) || !StringUtils.hasText(toProvinceName))
                 && returnRequest.getShipBackAddressId() != null) {
             ShippingAddress address = shippingAddressRepository.findById(returnRequest.getShipBackAddressId())
                     .orElse(null);
             if (address != null) {
+                if (address.getMember() == null || !order.getBuyer().getId().equals(address.getMember().getId())) {
+                    throw new ForbiddenException("Địa chỉ gửi lại không thuộc người mua.");
+                }
                 toName = address.getRecipientName();
                 toPhone = address.getPhone();
                 toAddress = address.getAddressDetail();
@@ -513,6 +560,19 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
             }
         }
 
+        if (returnRequest.getShipBackAddressId() == null && !StringUtils.hasText(toAddress)) {
+            toName = order.getShippingRecipientName();
+            toPhone = order.getShippingPhone();
+            toAddress = order.getShippingAddressDetail();
+            toWardName = order.getShippingWardName();
+            toProvinceName = order.getShippingProvinceName();
+            isNewToAddress = Boolean.TRUE.equals(order.getShippingIsNewAddress());
+            toDistrictName = isNewToAddress ? null : trimToNull(order.getShippingDistrictName());
+        }
+        if (!StringUtils.hasText(toName) || !StringUtils.hasText(toPhone) || !StringUtils.hasText(toAddress)
+                || !StringUtils.hasText(toWardName) || !StringUtils.hasText(toProvinceName)) {
+            throw new BadRequestException("Thiếu địa chỉ nhận hàng gửi lại hợp lệ.");
+        }
         List<GhnOrderItem> ghnItems = items.stream()
                 .map(oi -> GhnOrderItem.builder()
                         .name(oi.getProduct().getName())
@@ -536,15 +596,15 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 .toPhone(toPhone)
                 .toAddress(toAddress)
                 .toWardName(trimToNull(toWardName))
-                .toDistrictName(null)
+                .toDistrictName(toDistrictName)
                 .toProvinceName(trimToNull(toProvinceName))
-                .isNewToAddress(true)
+                .isNewToAddress(isNewToAddress)
                 .weight(defaultPackageWeightGrams)
                 .length(defaultPackageLengthCm)
                 .width(defaultPackageWidthCm)
                 .height(defaultPackageHeightCm)
                 .serviceTypeId(2)
-                .paymentTypeId(1)
+                .paymentTypeId(paymentTypeId)
                 .requiredNote("CHOXEMHANGKHONGTHU")
                 .codAmount(0)
                 .orderValue(order.getSubtotal().intValue())

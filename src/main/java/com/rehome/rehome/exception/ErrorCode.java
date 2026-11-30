@@ -7,6 +7,8 @@ import org.springframework.http.HttpStatus;
 @Getter
 @RequiredArgsConstructor
 public enum ErrorCode {
+    RETURN_REQUEST_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu trả hàng."),
+    SKU_LABEL_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file PDF tem SKU."),
     REFRESH_TOKEN_REVOKED(HttpStatus.UNAUTHORIZED, "Refresh token đã bị thu hồi. Vui lòng đăng nhập lại."),
     TRYON_IN_PROGRESS(HttpStatus.CONFLICT, "Bạn đang có một ảnh thử đồ đang tạo, vui lòng chờ"),
     RECEIPT_NOT_EDITABLE(HttpStatus.CONFLICT, "Biên nhận không thể sửa hoặc huỷ ở trạng thái hiện tại."),
@@ -147,6 +149,10 @@ public enum ErrorCode {
     FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "File vượt quá kích thước cho phép."),
     FILE_TYPE_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "Định dạng file không được hỗ trợ."),
     FILE_CONTENT_MISMATCH(HttpStatus.BAD_REQUEST, "Nội dung file không khớp với định dạng khai báo."),
+    PRODUCT_IMAGE_NOT_CLOTHING(HttpStatus.BAD_REQUEST,
+            "Ảnh sản phẩm phải hiển thị rõ quần hoặc áo. Vui lòng chọn ảnh khác."),
+    PRODUCT_IMAGE_VALIDATION_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE,
+            "Chưa thể kiểm tra ảnh sản phẩm. Vui lòng thử lại sau."),
     INVALID_UPLOAD_FOLDER(HttpStatus.BAD_REQUEST, "folder không hợp lệ."),
     TOO_MANY_FILES(HttpStatus.BAD_REQUEST, "Vượt quá số file cho phép trong một lần upload."),
     FILE_UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể lưu file. Vui lòng thử lại."),

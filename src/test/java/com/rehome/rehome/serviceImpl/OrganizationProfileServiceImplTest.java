@@ -1409,11 +1409,15 @@ class OrganizationProfileServiceImplTest {
         OrganizationProfile profile = completeCharityFundProfile(orgId, VerificationStatus.PENDING);
         when(organizationProfileRepository.findById(orgId)).thenReturn(Optional.of(profile));
 
-        OrganizationVerifyResponse res = service.verifyOrganization(moderator, orgId);
+        OrganizationVerifyResponse res = service.verifyOrganization(moderator, orgId, "  Đã đối chiếu bản gốc  ");
 
         assertThat(profile.getVerificationStatus()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(profile.getVerifiedBy()).isSameAs(moderator);
         assertThat(profile.getVerifiedAt()).isNotNull();
+        assertThat(profile.getVerificationNote()).isEqualTo("Đã đối chiếu bản gốc");
+        assertThat(res.getVerificationNote()).isEqualTo("Đã đối chiếu bản gốc");
+        assertThat(com.rehome.rehome.dto.response.OrganizationVerificationResponse.from(profile).getVerificationNote())
+                .isEqualTo("Đã đối chiếu bản gốc");
 
         assertThat(res.getId()).isEqualTo(orgId.toString());
         assertThat(res.getVerificationStatus()).isEqualTo(VerificationStatus.VERIFIED);

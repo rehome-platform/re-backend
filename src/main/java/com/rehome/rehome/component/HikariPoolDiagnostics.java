@@ -48,7 +48,7 @@ public class HikariPoolDiagnostics {
             int total = pool.getTotalConnections();
             int waiting = pool.getThreadsAwaitingConnection();
             int maximum = hikari.getMaximumPoolSize();
-            log.info("PERF_POOL timestamp={} active={} idle={} total={} waiting={} max={}",
+            log.debug("PERF_POOL timestamp={} active={} idle={} total={} waiting={} max={}",
                     timestamp, active, idle, total, waiting, maximum);
             append(timestamp, active, idle, total, waiting, maximum);
         } catch (Exception ex) {

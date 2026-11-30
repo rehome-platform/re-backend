@@ -23,6 +23,7 @@ public class ProductSkuLookupResponse {
     private UUID pendingReturnRequestId;
     private UUID activeWithdrawalId;
     private ItemWithdrawalStatus activeWithdrawalStatus;
+    private java.time.Instant labelPrintedAt;
     private String id;
     private String name;
     private ProductStatus status;
@@ -31,6 +32,8 @@ public class ProductSkuLookupResponse {
     private UUID categoryId;
     private String categoryName;
     private TryOnSlot tryonSlot;
+    private String color;
+    private String description;
     private String size;
     private String conditionNote;
 

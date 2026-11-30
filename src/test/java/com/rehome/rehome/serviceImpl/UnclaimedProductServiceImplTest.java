@@ -42,6 +42,9 @@ class UnclaimedProductServiceImplTest {
     private static final String SKU = "Q7-AK-000845";
 
     @Mock private ProductRepository productRepository;
+    @Mock private com.rehome.rehome.repository.OrganizationProfileRepository organizationProfileRepository;
+    private static final UUID ORGANIZATION_ID = UUID.randomUUID();
+
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
 
     @Mock private com.rehome.rehome.component.AuditLogger auditLogger;
@@ -53,6 +56,10 @@ class UnclaimedProductServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(organizationProfileRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.of(
+                com.rehome.rehome.entity.auth.OrganizationProfile.builder().accountId(ORGANIZATION_ID)
+                .displayName("Quỹ Từ Thiện Ánh Dương")
+                .verificationStatus(com.rehome.rehome.entity.enums.VerificationStatus.VERIFIED).build()));
         warehouse = warehouse(1);
         moderator = Account.builder().id(UUID.randomUUID()).warehouse(warehouse).build();
         product = Product.builder()
@@ -91,7 +98,7 @@ class UnclaimedProductServiceImplTest {
 
     private static ConfirmTransferRequest request(String partnerName) {
         ConfirmTransferRequest r = new ConfirmTransferRequest();
-        r.setPartnerOrganizationName(partnerName);
+        if (partnerName != null && !partnerName.isBlank()) r.setOrganizationId(ORGANIZATION_ID);
         return r;
     }
 
@@ -99,6 +106,19 @@ class UnclaimedProductServiceImplTest {
         when(productRepository.findByIdForUpdate(SKU)).thenReturn(Optional.of(product));
     }
 
+    @Test void unknownRecipientIsRejected() {
+        when(organizationProfileRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.empty());
+        assertAppError(() -> service.confirmTransfer(SKU, request("org"), moderator), ErrorCode.ORGANIZATION_PROFILE_NOT_FOUND);
+        verifyNoInteractions(productRepository, auditLogger);
+    }
+    @Test void unverifiedRecipientIsRejected() {
+        when(organizationProfileRepository.findById(ORGANIZATION_ID)).thenReturn(Optional.of(
+                com.rehome.rehome.entity.auth.OrganizationProfile.builder().accountId(ORGANIZATION_ID)
+                .verificationStatus(com.rehome.rehome.entity.enums.VerificationStatus.PENDING).build()));
+        assertThatThrownBy(() -> service.confirmTransfer(SKU, request("org"), moderator))
+                .isInstanceOf(com.rehome.rehome.exception.ConflictException.class);
+        verifyNoInteractions(productRepository, auditLogger);
+    }
     // ---------- tests ----------
 
     @Test
@@ -111,6 +131,7 @@ class UnclaimedProductServiceImplTest {
         assertThat(response.getId()).isEqualTo(SKU);
         assertThat(response.getStatus()).isEqualTo(ProductStatus.DONATED);
         assertThat(product.getStatus()).isEqualTo(ProductStatus.DONATED);
+        assertThat(product.getDonatedToOrganizationId()).isEqualTo(ORGANIZATION_ID);
         verify(productRepository).save(product);
 
         ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> captor =
@@ -128,25 +149,23 @@ class UnclaimedProductServiceImplTest {
         assertThat(detail.get("label").asText()).isEqualTo(SKU);
     }
 
-    @ParameterizedTest(name = "partnerOrganizationName = \"{0}\"")
+    @ParameterizedTest(name = "organizationId absent when legacy name = \"{0}\"")
     @NullAndEmptySource
     @ValueSource(strings = {"   ", "\t"})
-    @DisplayName("Thiếu hoặc rỗng partnerOrganizationName: 400, chưa chạm DB")
+    @DisplayName("Thiếu organizationId: 400, chưa chạm DB")
     void partnerNameMissing_throws(String partnerName) {
-        assertAppError(
-                () -> service.confirmTransfer(SKU, request(partnerName), moderator),
-                ErrorCode.PARTNER_ORGANIZATION_NAME_REQUIRED);
+        assertThatThrownBy(() -> service.confirmTransfer(SKU, request(partnerName), moderator))
+                .isInstanceOf(com.rehome.rehome.exception.BadRequestException.class).hasMessageContaining("organizationId");
         verifyNoInteractions(productRepository, auditLogger);
     }
 
     @Test
-    @DisplayName("Kiểm tra partnerOrganizationName trước kiểm tra kho Moderator")
+    @DisplayName("Kiểm tra organizationId trước kiểm tra kho Moderator")
     void partnerNameValidatedBeforeWarehouse() {
         Account noWh = Account.builder().id(UUID.randomUUID()).build();
 
-        assertAppError(
-                () -> service.confirmTransfer(SKU, request(""), noWh),
-                ErrorCode.PARTNER_ORGANIZATION_NAME_REQUIRED);
+        assertThatThrownBy(() -> service.confirmTransfer(SKU, request(""), noWh))
+                .isInstanceOf(com.rehome.rehome.exception.BadRequestException.class);
     }
 
     @Test

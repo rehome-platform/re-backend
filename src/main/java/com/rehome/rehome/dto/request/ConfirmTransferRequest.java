@@ -8,5 +8,8 @@ import lombok.Setter;
 @Setter
 @NoArgsConstructor
 public class ConfirmTransferRequest {
+    @jakarta.validation.constraints.NotNull
+    private java.util.UUID organizationId;
+    @Deprecated
     private String partnerOrganizationName;
 }

@@ -107,4 +107,17 @@ class SkuLabelPdfServiceImplTest {
 
         assertValidLabelPdf(service.generate(p));
     }
+
+    @Test void a4BatchContainsEverySkuAcrossTwoPages() throws Exception {
+        var products = java.util.stream.IntStream.rangeClosed(1, 16)
+                .mapToObj(n -> Product.builder().id("BATCH-SKU-"+n).name("Áo thử tem "+n).size("M").build()).toList();
+        PdfReader reader = new PdfReader(service.generateA4(products));
+        try {
+            assertThat(reader.getNumberOfPages()).isEqualTo(2);
+            assertThat(reader.getPageSize(1).getWidth()).isEqualTo(com.lowagie.text.PageSize.A4.getWidth());
+            var extractor = new com.lowagie.text.pdf.parser.PdfTextExtractor(reader);
+            String text = extractor.getTextFromPage(1) + extractor.getTextFromPage(2);
+            for (Product product : products) assertThat(text).contains(product.getId());
+        } finally { reader.close(); }
+    }
 }

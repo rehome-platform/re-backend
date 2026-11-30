@@ -17,6 +17,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface OrderRepository extends JpaRepository<Order, UUID> {
+    @org.springframework.data.jpa.repository.Query("select o from Order o where o.warehouse = :warehouse "
+            + "and o.status = com.rehome.rehome.entity.enums.OrderStatus.PACKED and o.handedOverAt is null")
+    java.util.List<Order> findPackedAwaitingHandover(@org.springframework.data.repository.query.Param("warehouse")
+            com.rehome.rehome.entity.marketplace.Warehouse warehouse);
+
     long countByOrderNoStartingWith(String prefix);
 
     List<Order> findAllByStatusAndPaymentDeadlineBefore(OrderStatus status, Instant deadline);

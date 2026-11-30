@@ -31,7 +31,7 @@ public interface MemberSubscriptionRepository extends JpaRepository<MemberSubscr
     @Query("""
             update MemberSubscription s
             set s.status = com.rehome.rehome.entity.enums.SubscriptionStatus.CANCELLED,
-                s.cancelledAt = :now, s.cancelReason = 'VNPay payment window expired'
+                s.cancelledAt = :now, s.cancelReason = 'Đã hết thời hạn thanh toán VNPay'
             where s.status = com.rehome.rehome.entity.enums.SubscriptionStatus.PENDING_PAYMENT
               and s.createdAt <= :cutoff
               and (:memberId is null or s.member.id = :memberId)

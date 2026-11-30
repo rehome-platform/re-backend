@@ -82,6 +82,8 @@ public class CloudinaryFileStorageServiceImpl implements FileStorageService {
 
     @Override
     public Optional<byte[]> loadByUrl(String url) {
+        var seed = com.rehome.rehome.util.SeedFiles.load(url);
+        if (seed.isPresent()) return seed;
         URI uri = ownDeliveryUri(url);
         if (uri == null) {
             return Optional.empty();

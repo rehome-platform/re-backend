@@ -134,10 +134,34 @@ class ReturnRequestServiceImplTest {
         order = mock(Order.class);
         when(order.getId()).thenReturn(ORDER_ID);
         when(order.getBuyer()).thenReturn(buyer);
-        when(order.getWarehouse()).thenReturn(mock(Warehouse.class));
+        Warehouse assignedWarehouse = Warehouse.builder().id(UUID.randomUUID()).build();
+        when(order.getWarehouse()).thenReturn(assignedWarehouse);
+        when(moderator.getRole()).thenReturn(com.rehome.rehome.entity.enums.Role.MODERATOR);
+        when(moderator.getWarehouse()).thenReturn(assignedWarehouse);
         when(order.getSubtotal()).thenReturn(new BigDecimal("1000000"));
 
         when(accountRepository.findByEmail(EMAIL)).thenReturn(Optional.of(buyer));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"detail", "reject", "inspect", "resolve", "mark-lost"})
+    void anotherWarehouseCannotReadOrModifyReturnOrTransferMoney(String operation) {
+        ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
+        when(moderator.getWarehouse()).thenReturn(Warehouse.builder().id(UUID.randomUUID()).build());
+        assertThatThrownBy(() -> {
+            switch (operation) {
+                case "detail" -> service.getDetailForModerator(moderator, RR_ID);
+                case "reject" -> service.reject(moderator, RR_ID, rejectReq("Lý do"));
+                case "inspect" -> service.startInspection(moderator, RR_ID, inspectReq("Kiểm tra", true, false, false));
+                case "resolve" -> service.resolve(moderator, RR_ID, resolveReq("VALID", "RELIST", "Hợp lệ"));
+                case "mark-lost" -> service.markLost(moderator, RR_ID, lostReq("Thất lạc"));
+                default -> throw new AssertionError(operation);
+            }
+        }).isInstanceOf(ForbiddenException.class);
+        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.INSPECTING);
+        assertThat(item.getResolvedAt()).isNull();
+        verify(returnRequestRepository, never()).save(any());
+        verifyNoInteractions(orderService, queueService, businessNotifications, auditLogger, returnRequestPhotoRepository);
     }
 
     // ------------------------------------------------------------------ helpers
@@ -466,7 +490,7 @@ class ReturnRequestServiceImplTest {
                 ReturnRequestStatus.INSPECTING);
 
         private final Warehouse warehouse = Warehouse.builder().id(UUID.randomUUID()).build();
-        private final Account moderator = Account.builder().id(UUID.randomUUID()).warehouse(warehouse).build();
+        private final Account moderator = Account.builder().id(UUID.randomUUID()).role(com.rehome.rehome.entity.enums.Role.MODERATOR).warehouse(warehouse).build();
 
         @Test
         void getQueue_noStatus_usesOpenStatuses() {
@@ -526,12 +550,13 @@ class ReturnRequestServiceImplTest {
 
         @Test
         void getDetailForModerator_success() {
+            when(order.getWarehouse()).thenReturn(warehouse);
             givenReturnRequest(ReturnRequestStatus.PENDING);
             when(order.getPackingPhotoUrls()).thenReturn(List.of("https://cdn.example.com/packed.jpg"));
             when(returnRequestPhotoRepository.findAllByReturnRequest_IdOrderByIdAsc(RR_ID))
                     .thenReturn(List.of(ReturnRequestPhoto.builder().imageUrl("https://cdn.example.com/returned.jpg").build()));
 
-            ReturnRequestResponse res = service.getDetailForModerator(RR_ID);
+            ReturnRequestResponse res = service.getDetailForModerator(moderator, RR_ID);
 
             assertThat(res.getId()).isEqualTo(RR_ID.toString());
             assertThat(res.getStatus()).isEqualTo("PENDING");
@@ -543,7 +568,7 @@ class ReturnRequestServiceImplTest {
         void getDetailForModerator_notFound() {
             when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.getDetailForModerator(RR_ID))
+            assertThatThrownBy(() -> service.getDetailForModerator(moderator, RR_ID))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -707,12 +732,12 @@ class ReturnRequestServiceImplTest {
 
         @Test
         void nullRequest_throwsBadRequest() {
-            assertThatThrownBy(() -> service.reject(RR_ID, null)).isInstanceOf(BadRequestException.class);
+            assertThatThrownBy(() -> service.reject(moderator, RR_ID, null)).isInstanceOf(BadRequestException.class);
         }
 
         @Test
         void blankReason_throwsBadRequest() {
-            assertThatThrownBy(() -> service.reject(RR_ID, rejectReq("  ")))
+            assertThatThrownBy(() -> service.reject(moderator, RR_ID, rejectReq("  ")))
                     .isInstanceOf(BadRequestException.class);
         }
 
@@ -720,7 +745,7 @@ class ReturnRequestServiceImplTest {
         void notPending_throwsConflict() {
             givenReturnRequest(ReturnRequestStatus.APPROVED);
 
-            assertThatThrownBy(() -> service.reject(RR_ID, rejectReq("no")))
+            assertThatThrownBy(() -> service.reject(moderator, RR_ID, rejectReq("no")))
                     .isInstanceOf(ConflictException.class);
         }
 
@@ -729,7 +754,7 @@ class ReturnRequestServiceImplTest {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.PENDING);
             when(order.getAutoCompleteDeadline()).thenReturn(Instant.now().plus(1, ChronoUnit.DAYS));
 
-            ReturnRequestResponse res = service.reject(RR_ID, rejectReq("Không đủ bằng chứng"));
+            ReturnRequestResponse res = service.reject(moderator, RR_ID, rejectReq("Không đủ bằng chứng"));
 
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.CANCELLED);
             assertThat(rr.getResolutionNote()).isEqualTo("Không đủ bằng chứng");
@@ -744,7 +769,7 @@ class ReturnRequestServiceImplTest {
             givenReturnRequest(ReturnRequestStatus.PENDING);
             when(order.getAutoCompleteDeadline()).thenReturn(Instant.now().minus(1, ChronoUnit.HOURS));
 
-            service.reject(RR_ID, rejectReq("no"));
+            service.reject(moderator, RR_ID, rejectReq("no"));
 
             verify(orderService).payoutOrder(eq(ORDER_ID), anyString());
         }
@@ -754,7 +779,7 @@ class ReturnRequestServiceImplTest {
             givenReturnRequest(ReturnRequestStatus.PENDING);
             when(order.getAutoCompleteDeadline()).thenReturn(null);
 
-            service.reject(RR_ID, rejectReq("no"));
+            service.reject(moderator, RR_ID, rejectReq("no"));
 
             verify(orderService, never()).payoutOrder(any(), anyString());
         }
@@ -859,13 +884,13 @@ class ReturnRequestServiceImplTest {
 
         @Test
         void nullRequest_throwsBadRequest() {
-            assertThatThrownBy(() -> service.startInspection(RR_ID, null))
+            assertThatThrownBy(() -> service.startInspection(moderator, RR_ID, null))
                     .isInstanceOf(BadRequestException.class);
         }
 
         @Test
         void blankNote_throwsBadRequest() {
-            assertThatThrownBy(() -> service.startInspection(RR_ID, inspectReq(" ", true, false, false)))
+            assertThatThrownBy(() -> service.startInspection(moderator, RR_ID, inspectReq(" ", true, false, false)))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessageContaining("conditionNote");
         }
@@ -874,7 +899,7 @@ class ReturnRequestServiceImplTest {
         void wrongStatus_throwsConflict() {
             givenReturnRequest(ReturnRequestStatus.APPROVED);
 
-            assertThatThrownBy(() -> service.startInspection(RR_ID, inspectReq("ok", true, false, false)))
+            assertThatThrownBy(() -> service.startInspection(moderator, RR_ID, inspectReq("ok", true, false, false)))
                     .isInstanceOf(ConflictException.class)
                     .hasMessageContaining("bàn giao");
         }
@@ -883,7 +908,7 @@ class ReturnRequestServiceImplTest {
         void fromShippedBack_movesToInspecting_andStoresFields() {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.SHIPPED_BACK);
 
-            ReturnRequestResponse res = service.startInspection(RR_ID, inspectReq("Trầy xước", true, true, true));
+            ReturnRequestResponse res = service.startInspection(moderator, RR_ID, inspectReq("Trầy xước", true, true, true));
 
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.INSPECTING);
             assertThat(rr.getMatchesOriginal()).isTrue();
@@ -898,7 +923,7 @@ class ReturnRequestServiceImplTest {
         void fromInspecting_isAllowed_andNullCounterfeitBecomesFalse() {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
 
-            service.startInspection(RR_ID, inspectReq("Còn mới", true, false, null));
+            service.startInspection(moderator, RR_ID, inspectReq("Còn mới", true, false, null));
 
             assertThat(rr.getCounterfeitSuspected()).isFalse();
             assertThat(rr.getDegraded()).isFalse();
@@ -908,7 +933,7 @@ class ReturnRequestServiceImplTest {
         void notFound() {
             when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.startInspection(RR_ID, inspectReq("ok", true, false, false)))
+            assertThatThrownBy(() -> service.startInspection(moderator, RR_ID, inspectReq("ok", true, false, false)))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -1454,12 +1479,12 @@ class ReturnRequestServiceImplTest {
 
         @Test
         void nullRequest_throwsBadRequest() {
-            assertThatThrownBy(() -> service.markLost(RR_ID, null)).isInstanceOf(BadRequestException.class);
+            assertThatThrownBy(() -> service.markLost(moderator, RR_ID, null)).isInstanceOf(BadRequestException.class);
         }
 
         @Test
         void blankNote_throwsBadRequest() {
-            assertThatThrownBy(() -> service.markLost(RR_ID, lostReq(" ")))
+            assertThatThrownBy(() -> service.markLost(moderator, RR_ID, lostReq(" ")))
                     .isInstanceOf(BadRequestException.class)
                     .hasMessageContaining("note");
         }
@@ -1468,7 +1493,7 @@ class ReturnRequestServiceImplTest {
         void notFound() {
             when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.markLost(RR_ID, lostReq("n")))
+            assertThatThrownBy(() -> service.markLost(moderator, RR_ID, lostReq("n")))
                     .isInstanceOf(IllegalArgumentException.class);
         }
 
@@ -1476,7 +1501,7 @@ class ReturnRequestServiceImplTest {
         void alreadyLost_returnsWithoutRefund() {
             givenReturnRequest(ReturnRequestStatus.LOST);
 
-            ReturnRequestResponse res = service.markLost(RR_ID, lostReq("n"));
+            ReturnRequestResponse res = service.markLost(moderator, RR_ID, lostReq("n"));
 
             assertThat(res.getStatus()).isEqualTo("LOST");
             verifyNoInteractions(orderService);
@@ -1487,7 +1512,7 @@ class ReturnRequestServiceImplTest {
         void alreadyResolved_throwsConflict() {
             givenReturnRequest(ReturnRequestStatus.VALID);
 
-            assertThatThrownBy(() -> service.markLost(RR_ID, lostReq("n")))
+            assertThatThrownBy(() -> service.markLost(moderator, RR_ID, lostReq("n")))
                     .isInstanceOf(ConflictException.class)
                     .hasMessageContaining("xử lý xong");
         }
@@ -1497,7 +1522,7 @@ class ReturnRequestServiceImplTest {
         void openStatus_marksLostAndRefunds(String statusName) {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.valueOf(statusName));
 
-            ReturnRequestResponse res = service.markLost(RR_ID, lostReq("GHN làm mất"));
+            ReturnRequestResponse res = service.markLost(moderator, RR_ID, lostReq("GHN làm mất"));
 
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.LOST);
             assertThat(rr.getResolutionNote()).isEqualTo("GHN làm mất");

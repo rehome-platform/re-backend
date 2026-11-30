@@ -23,7 +23,7 @@ public class ReturnShipmentController {
     public ApiResponse<ShipmentLabelResponse> createReshipment(@AuthenticationPrincipal Account moderator, @PathVariable UUID id) {
         return ApiResponse.success(service.createReshipment(moderator, id), "Đã tạo vận đơn gửi lại");
     }
-    @GetMapping("/{id}/reshipment-label")
+    @GetMapping({"/{id}/reshipment-label", "/{id}/ship-back/label"})
     public ApiResponse<ShipmentLabelResponse> reshipmentLabel(@AuthenticationPrincipal Account moderator,
             @PathVariable UUID id, @RequestParam(defaultValue = "A5") String size) {
         return ApiResponse.success(service.label(moderator, id, true, size));

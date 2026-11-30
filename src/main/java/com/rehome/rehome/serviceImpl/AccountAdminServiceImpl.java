@@ -176,6 +176,29 @@ public class AccountAdminServiceImpl implements AccountAdminService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public com.rehome.rehome.dto.response.BanPreviewResponse banPreview(Account admin, UUID targetId) {
+        if (admin == null || admin.getRole() != Role.ADMIN) {
+            throw new org.springframework.security.access.AccessDeniedException("Chỉ Admin được xem trước thao tác khóa tài khoản.");
+        }
+        Account target = accountRepository.findById(targetId)
+                .orElseThrow(() -> new AppException(ErrorCode.ACCOUNT_NOT_FOUND));
+        boolean forbidden = target.getRole() == Role.ADMIN || targetId.equals(admin.getId());
+        boolean canBan = !forbidden && target.getStatus() != AccountStatus.BANNED;
+        String message = forbidden ? ErrorCode.CANNOT_BAN_ADMIN_OR_SELF.getDefaultMessage()
+                : target.getStatus() == AccountStatus.BANNED ? ErrorCode.ACCOUNT_ALREADY_BANNED.getDefaultMessage()
+                : "Tài khoản sẽ bị khóa và các phiên đăng nhập sẽ bị thu hồi.";
+        java.util.List<String> effects = !canBan ? java.util.List.of()
+                : target.getRole() == Role.ORGANIZATION ? java.util.List.of(
+                        "Thu hồi các phiên đăng nhập của tài khoản.",
+                        "Ẩn chiến dịch và bài viết của tổ chức.",
+                        "Tạm giữ các khoản quyên góp đang chờ và xử lý báo cáo vi phạm liên quan.")
+                : java.util.List.of("Thu hồi các phiên đăng nhập của tài khoản.");
+        return new com.rehome.rehome.dto.response.BanPreviewResponse(
+                targetId, target.getRole(), target.getStatus(), canBan, message, effects);
+    }
+
+    @Override
     @Transactional
     public AccountStatusResponse unban(Account admin, UUID targetId) {
         Account target = accountRepository.findByIdForUpdate(targetId)

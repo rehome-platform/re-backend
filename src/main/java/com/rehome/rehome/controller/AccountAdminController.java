@@ -45,6 +45,12 @@ public class AccountAdminController {
                 accountAdminService.search(search, role, status, from, to, sortBy, sortDir, page, size)));
     }
 
+    @GetMapping("/{accountId}/ban-preview")
+    public ResponseEntity<ApiResponse<com.rehome.rehome.dto.response.BanPreviewResponse>> banPreview(
+            @AuthenticationPrincipal Account admin, @PathVariable UUID accountId) {
+        return ResponseEntity.ok(ApiResponse.success(accountAdminService.banPreview(admin, accountId)));
+    }
+
     @PostMapping("/{accountId}/ban")
     @Operation(summary = "Khoá tài khoản kèm lý do")
     public ResponseEntity<ApiResponse<AccountStatusResponse>> ban(

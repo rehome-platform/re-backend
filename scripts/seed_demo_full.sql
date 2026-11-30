@@ -38,18 +38,11 @@
 -- wikimedia) nên không cần copy file gì, mở FE là thấy ảnh ngay. Mọi URL đã được
 -- kiểm tra trả HTTP 200.
 --
--- RIÊNG tính năng THỬ ĐỒ AI (POST /try-on) đọc ảnh qua FileStorageService.loadByUrl,
--- và impl này CỐ TÌNH TỪ CHỐI mọi URL không do chính storage sinh ra (chống SSRF) -
--- nên không thử đồ được với ảnh CDN. Vì vậy 2 sản phẩm HCM-ASM-000069 (áo) và
--- HCM-QT-000070 (quần) dùng ảnh NỘI BỘ để demo thử đồ:
---      uploads/products/seed-tryon-top.png
---      uploads/products/seed-tryon-bottom.png
--- Thiếu 2 file đó thì copy từ resources (chạy ở thư mục gốc project):
---      mkdir -p uploads/products
---      cp src/main/resources/seed/tryon/top.png    uploads/products/seed-tryon-top.png
---      cp src/main/resources/seed/tryon/bottom.png uploads/products/seed-tryon-bottom.png
--- (chỉ đúng với app.storage.provider=local + public-base-url mặc định
---  http://localhost:8080/files - đổi URL ở bước 7 nếu bạn chạy cấu hình khác)
+-- Ảnh nội bộ của sản phẩm thử đồ và các ảnh kết quả demo được đóng gói trong JAR.
+-- URL seed dùng /files/seed/...; API chuyển thành URL theo host BE thực tế, kể cả Azure.
+-- Không cần copy uploads thủ công. Giấy tờ mẫu nằm trong resources/seed/legal và CHỈ
+-- tải qua API /api/organizations/{id}/legal-files/... có kiểm tra quyền.
+-- Giấy tờ mẫu ghi rõ DEMO, không chứa dữ liệu định danh thật.
 --
 -- ------------------------------------------------------------------- ĐỊA CHỈ GHN
 -- Hệ thống dùng danh mục địa chỉ GHN 2 CẤP (sau sáp nhập 01/07/2025): tỉnh/thành ->
@@ -83,7 +76,7 @@ TRUNCATE TABLE
     organization_legal_change_requests, organization_profiles, payments, payout_requests,
     platform_funds, post_comments, post_likes, price_change_logs, product_photos,
     product_price_changes, products, queue_items, receipt_clause_templates, refresh_tokens,
-    return_request_photos, return_requests, shipping_addresss, system_configs, try_on_images,
+    return_request_photos, return_requests, re_consign_negotiation_history, shipping_addresss, system_configs, try_on_images,
     violation_reports,
     violation_words, voucher_template_tier_rules, voucher_templates, wallet_transactions,
     wallets, warehouses
@@ -230,7 +223,7 @@ VALUES ('80000000-0000-4000-8000-000000000001', 0, now());
 -- cccd_front_url / cccd_back_url / organization_documents.file_url là ảnh giấy tờ -
 -- chỉ Moderator xem được, và KHÔNG API nào trả URL gốc nữa (F-139): response chỉ
 -- trả đường dẫn /api/organizations/{id}/legal-files/... do LegalFileLinks sinh.
--- Seed để NULL cho CCCD vì không có file thật; đường dẫn tải vẫn hoạt động và trả 404.
+-- CLB chờ xác minh có đủ 2 ảnh CCCD và file pháp lý DEMO đóng gói cùng ứng dụng.
 INSERT INTO organization_profiles (
     account_id, legal_name, legal_name_normalized, display_name, display_name_normalized,
     org_type, tax_code, operation_scope, address, contact_phone, contact_email, website,
@@ -263,7 +256,8 @@ INSERT INTO organization_profiles (
  NULL, 'PENDING', NULL, NULL, NULL, now() - interval '6 days', NULL,
  'Điểm nhận đồ CLB - Cầu Giấy', '45 Xuân Thủy, Phường Cầu Giấy, Hà Nội',
  21.0368000, 105.7828000, '17:00 - 21:00 (Thứ 2 - Chủ nhật)', '0900000032',
- 'Nguyễn Thị Thanh Thảo', 'Chủ nhiệm', '001301234567', NULL, NULL),
+ 'Nguyễn Thị Thanh Thảo', 'Chủ nhiệm', '001301234567',
+ '/files/organization-documents/demo-cccd-front.jpg', '/files/organization-documents/demo-cccd-back.jpg'),
 -- org3: BỊ TỪ CHỐI - test xem lý do từ chối + nộp lại hồ sơ (API 128/137/138)
 ('2a000000-0000-4000-8000-000000000033',
  'Quỹ Từ thiện Hy Vọng Mới', 'quy tu thien hy vong moi',
@@ -291,8 +285,8 @@ INSERT INTO organization_profiles (
  'Điểm nhận đồ CTĐ Tân Mỹ', '5 Nguyễn Thị Thập, Phường Tân Mỹ, TP. Hồ Chí Minh',
  10.7330000, 106.7245000, '08:00 - 17:00 (Thứ 2 - Thứ 6)', '0900000034',
  'Lý Thị Kim Hoa', 'Chi hội trưởng', '079456123789',
- 'http://localhost:8080/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000001.jpg',
- 'http://localhost:8080/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000002.jpg');
+ '/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000001.jpg',
+ '/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000002.jpg');
 
 -- Giấy tờ pháp lý kèm theo hồ sơ (accepted = kết luận của Moderator cho từng giấy tờ)
 INSERT INTO organization_documents (id, organization_id, doc_type, doc_number, issuing_authority,
@@ -303,12 +297,12 @@ INSERT INTO organization_documents (id, organization_id, doc_type, doc_number, i
  'Quyết định thành lập', 'QD-2023/112', 'UBND TP. Hồ Chí Minh', DATE '2023-03-02', NULL, true),
 ('2b000000-0000-4000-8000-000000000003', '2a000000-0000-4000-8000-000000000032',
  'Giấy xác nhận của Đoàn trường', 'XN-2026/77', 'Đoàn TNCS Trường ĐH Quốc gia Hà Nội',
- DATE '2026-09-10', NULL, NULL),
+ DATE '2026-09-10', '/files/organization-documents/demo-legal-document.pdf', NULL),
 ('2b000000-0000-4000-8000-000000000004', '2a000000-0000-4000-8000-000000000033',
  'Giấy phép hoạt động', 'GP-2019/0921', 'Bộ Nội vụ', DATE '2019-01-15', NULL, false),
 ('2b000000-0000-4000-8000-000000000005', '2a000000-0000-4000-8000-000000000034',
  'Quyết định thành lập chi hội', 'QD-2022/058', 'UBND Phường Tân Mỹ', DATE '2022-06-20',
- 'http://localhost:8080/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000003.pdf', true);
+ '/files/organization-documents/f6a1b2c3-0001-4a00-8000-000000000003.pdf', true);
 
 -- Tổ chức đã duyệt xin đổi thông tin pháp lý -> việc LEGAL_CHANGE trong hàng đợi Moderator
 INSERT INTO organization_legal_change_requests (id, organization_id, proposed_changes, status,
@@ -715,8 +709,8 @@ DECLARE
         -- JUMPSUIT (JP1, dummyjson womens-dresses)
         'JP1', 'https://cdn.dummyjson.com/product-images/womens-dresses/marni-red-&-black-suit/2.webp',
         -- Ảnh NỘI BỘ (uploads/products/...) - chỉ 2 ảnh này thử đồ AI mới chạy được
-        'LT', 'http://localhost:8080/files/products/seed-tryon-top.png',
-        'LB', 'http://localhost:8080/files/products/seed-tryon-bottom.png');
+        'LT', '/files/seed/tryon/top.png',
+        'LB', '/files/seed/tryon/bottom.png');
 BEGIN
 FOR r IN
     SELECT * FROM (VALUES
@@ -1044,7 +1038,7 @@ INSERT INTO member_subscriptions (id, member_id, plan_id, tier, billing_cycle, p
 ('b0000000-0000-4000-8000-000000000007', '2a000000-0000-4000-8000-000000000011',
  '6f000000-0000-4000-8000-000000000002', 'SILVER', 'MONTHLY', 29000,
  5, NULL, 10, 15, NULL, true, 10, 'CANCELLED',
- NULL, NULL, now() - interval '20 minutes', 'VNPay payment window expired', NULL,
+ NULL, NULL, now() - interval '20 minutes', 'Đã hết thời hạn thanh toán VNPay', NULL,
  NULL, NULL, now() - interval '35 minutes', now() - interval '20 minutes');
 
 -- Lần thanh toán gói. Mã tham chiếu cổng dạng SUB-<uuid không gạch>-<millis> để
@@ -1920,6 +1914,209 @@ INSERT INTO end_of_term_decisions (id, product_id, decision, new_receipt_id, dec
  now() - interval '1 day' + interval '30 days', NULL, 0);
 
 
+-- 12.4 DEMO B4/B12: thương lượng đủ trạng thái và gửi lại hàng đủ trạng thái.
+-- Chỉ nằm trong file RESET DEMO; không chạy khối này trên DB đang có dữ liệu thật.
+-- Các mã LOCAL-DEMO chỉ minh họa UI, không phải vận đơn GHN thật để in.
+CREATE OR REPLACE FUNCTION pg_temp.seed_demo_stock(p_sku text, p_seq integer, p_status text,
+                                                   p_owner uuid, p_days integer)
+RETURNS uuid LANGUAGE plpgsql AS $stock$
+DECLARE
+    source_product products%ROWTYPE;
+    source_receipt consignment_receipts%ROWTYPE;
+    source_form consignment_forms%ROWTYPE;
+    form_id uuid := ('b4120100-0000-4000-8000-' || lpad(p_seq::text,12,'0'))::uuid;
+    receipt_id uuid := ('b4120200-0000-4000-8000-' || lpad(p_seq::text,12,'0'))::uuid;
+BEGIN
+    SELECT * INTO STRICT source_product FROM products WHERE id='HCM-ASM-000069';
+    SELECT * INTO STRICT source_receipt FROM consignment_receipts WHERE id=source_product.consignment_receipt_id;
+    SELECT * INTO STRICT source_form FROM consignment_forms WHERE id=source_receipt.consignment_form_id;
+    INSERT INTO consignment_forms SELECT (jsonb_populate_record(NULL::consignment_forms,
+        to_jsonb(source_form) || jsonb_build_object('id',form_id,'form_no','KG-'||lpad((9000+p_seq)::text,6,'0'),
+        'member_id',p_owner,'product_name','Áo sơ mi demo '||p_seq,
+        'created_at',now()-make_interval(days=>p_days),'updated_at',now()))).*;
+    INSERT INTO consignment_receipts SELECT (jsonb_populate_record(NULL::consignment_receipts,
+        to_jsonb(source_receipt) || jsonb_build_object('id',receipt_id,'consignment_form_id',form_id,
+        'receipt_no','KG-2026-'||lpad((9000+p_seq)::text,6,'0'),'member_id',p_owner,
+        'status','CONFIRMED','version',1,'previous_receipt_id',NULL,
+        'confirmed_at',now()-make_interval(days=>p_days),'created_at',now()-make_interval(days=>p_days)))) .*;
+    INSERT INTO products SELECT (jsonb_populate_record(NULL::products,
+        to_jsonb(source_product) || jsonb_build_object('id',p_sku,'consignment_receipt_id',receipt_id,
+        'member_id',p_owner,'name','Áo sơ mi demo '||p_seq,'name_normalized','ao so mi demo '||p_seq,
+        'status',p_status,'current_term',CASE WHEN p_days>=90 THEN 3 ELSE 1 END,
+        'term_started_at',now()-make_interval(days=>CASE WHEN p_days>=90 THEN p_days-60 ELSE p_days END),
+        'end_of_term_deadline',now()-make_interval(days=>p_days)+interval '90 days',
+        'unclaimed_decision_deadline',NULL,'featured_until',NULL,'featured_rank',NULL,
+        'label_printed_at',NULL,'label_printed_by',NULL,'version',0,
+        'created_at',now()-make_interval(days=>p_days),'updated_at',now()))).*;
+    INSERT INTO product_photos(id,product_id,image_url,is_background_removed,display_order)
+    VALUES(gen_random_uuid(),p_sku,'/files/seed/tryon/top.png',true,0);
+    RETURN receipt_id;
+END $stock$;
+
+DO $scenarios$
+DECLARE
+    r record;
+    original_receipt uuid;
+    proposal_receipt uuid;
+    decision_id uuid;
+    sku text;
+    return_id uuid;
+    order_id uuid;
+    item_id uuid;
+    warehouse_id uuid;
+    seller_id uuid := '2a000000-0000-4000-8000-000000000012';
+    buyer_id uuid := '2a000000-0000-4000-8000-000000000011';
+    source_order orders%ROWTYPE;
+    source_item order_items%ROWTYPE;
+    source_return return_requests%ROWTYPE;
+    source_payment payments%ROWTYPE;
+    price numeric;
+    payout numeric;
+    seller_wallet uuid;
+    tx_id uuid;
+BEGIN
+    FOR r IN SELECT * FROM (VALUES (101,'AWAITING_PRICE'),(102,'PROPOSED'),(103,'COUNTER_OFFERED'),
+        (104,'CONFIRMED'),(105,'DECLINED'),(106,'EXPIRED')) AS t(seq,state)
+    LOOP
+        sku := 'HCM-ASM-'||lpad((9000+r.seq)::text,6,'0');
+        original_receipt := pg_temp.seed_demo_stock(sku,r.seq,
+            CASE WHEN r.state='CONFIRMED' THEN 'ON_SALE' WHEN r.state IN ('DECLINED','EXPIRED') THEN 'WITHDRAWN' ELSE 'WAREHOUSE' END,
+            buyer_id,95);
+        decision_id := ('b4120400-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid;
+        proposal_receipt := NULL;
+        IF r.state<>'AWAITING_PRICE' THEN
+            proposal_receipt := ('b4120300-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid;
+            INSERT INTO consignment_receipts SELECT (jsonb_populate_record(NULL::consignment_receipts,
+                to_jsonb(c)||jsonb_build_object('id',proposal_receipt,'receipt_no',c.receipt_no||'-01',
+                'previous_receipt_id',original_receipt,'agreed_price',c.agreed_price+CASE WHEN r.state='CONFIRMED' THEN 20000 ELSE 10000 END,
+                'status',CASE WHEN r.state='CONFIRMED' THEN 'CONFIRMED' WHEN r.state IN ('DECLINED','EXPIRED') THEN 'VOIDED' ELSE 'PENDING' END,
+                'confirmed_at',CASE WHEN r.state='CONFIRMED' THEN now()-interval '30 minutes' ELSE NULL END,
+                'voided_at',CASE WHEN r.state IN ('DECLINED','EXPIRED') THEN now()-interval '30 minutes' ELSE NULL END,
+                'void_reason',CASE WHEN r.state IN ('DECLINED','EXPIRED') THEN 'Demo: từ chối hoặc hết hạn đề xuất' ELSE NULL END,
+                'moderator_note','Demo đề xuất giá ký gửi lại','created_at',now()-interval '2 hours'))).*
+            FROM consignment_receipts c WHERE c.id=original_receipt;
+        END IF;
+        INSERT INTO end_of_term_decisions(id,product_id,decision,new_receipt_id,decided_at,deadline,
+            re_consign_status,proposal_round,counter_rounds_used,proposal_deadline,member_counter_price,
+            member_counter_note,countered_at,moderator_response,moderator_response_note,responded_at,
+            declined_at,decline_reason,version)
+        SELECT decision_id,sku,CASE WHEN r.state IN ('DECLINED','EXPIRED') THEN 'TAKE_BACK' ELSE 'RE_CONSIGN' END,
+            proposal_receipt,CASE WHEN r.state IN ('DECLINED','EXPIRED') THEN now()-interval '30 minutes' ELSE now()-interval '4 hours' END,now()+interval '25 days',r.state,
+            CASE WHEN proposal_receipt IS NULL THEN NULL ELSE 1 END,
+            CASE WHEN r.state IN ('COUNTER_OFFERED','CONFIRMED') THEN 1 ELSE 0 END,
+            CASE WHEN r.state='EXPIRED' THEN now()-interval '1 hour' WHEN proposal_receipt IS NOT NULL THEN now()+interval '2 days' ELSE NULL END,
+            CASE WHEN r.state IN ('COUNTER_OFFERED','CONFIRMED') THEN c.agreed_price+20000 ELSE NULL END,
+            CASE WHEN r.state IN ('COUNTER_OFFERED','CONFIRMED') THEN 'Demo: mong muốn tăng thêm 20.000đ' ELSE NULL END,
+            CASE WHEN r.state IN ('COUNTER_OFFERED','CONFIRMED') THEN now()-interval '90 minutes' ELSE NULL END,
+            CASE WHEN r.state='CONFIRMED' THEN 'ACCEPT' ELSE NULL END,
+            CASE WHEN r.state='CONFIRMED' THEN 'Đồng ý mức giá thương lượng' ELSE NULL END,
+            CASE WHEN r.state='CONFIRMED' THEN now()-interval '1 hour' ELSE NULL END,
+            CASE WHEN r.state IN ('DECLINED','EXPIRED') THEN now()-interval '30 minutes' ELSE NULL END,
+            CASE WHEN r.state='DECLINED' THEN 'Demo: chọn nhận lại hàng' ELSE NULL END,0
+        FROM consignment_receipts c WHERE c.id=original_receipt;
+        IF proposal_receipt IS NOT NULL THEN
+            INSERT INTO re_consign_negotiation_history(id,decision_id,actor,action,price,note,created_at)
+            SELECT gen_random_uuid(),decision_id,'MODERATOR','PROPOSE',agreed_price+10000,'Demo đề xuất',now()-interval '2 hours'
+            FROM consignment_receipts WHERE id=original_receipt;
+        END IF;
+        IF r.state IN ('COUNTER_OFFERED','CONFIRMED') THEN
+            INSERT INTO re_consign_negotiation_history(id,decision_id,actor,action,price,note,created_at)
+            SELECT gen_random_uuid(),decision_id,'MEMBER','COUNTER_OFFER',member_counter_price,member_counter_note,countered_at
+            FROM end_of_term_decisions WHERE id=decision_id;
+        END IF;
+        IF r.state IN ('CONFIRMED','DECLINED','EXPIRED') THEN
+            INSERT INTO re_consign_negotiation_history(id,decision_id,actor,action,price,note,created_at)
+            VALUES(gen_random_uuid(),decision_id,CASE WHEN r.state='DECLINED' THEN 'MEMBER' ELSE 'MODERATOR' END,
+                CASE r.state WHEN 'CONFIRMED' THEN 'ACCEPT' WHEN 'DECLINED' THEN 'DECLINE' ELSE 'EXPIRE' END,
+                CASE WHEN r.state='CONFIRMED' THEN (SELECT member_counter_price FROM end_of_term_decisions WHERE id=decision_id) ELSE NULL END,
+                'Demo kết quả thương lượng',now()-interval '30 minutes');
+        END IF;
+        IF r.state='CONFIRMED' THEN
+            UPDATE products SET current_term=1,term_started_at=now()-interval '30 minutes',
+                current_price=(SELECT member_counter_price FROM end_of_term_decisions WHERE id=decision_id),
+                end_of_term_deadline=now()+interval '90 days' WHERE id=sku;
+        END IF;
+        IF r.state='COUNTER_OFFERED' THEN
+            INSERT INTO queue_items(id,type,ref_id,warehouse_id,created_at)
+            SELECT gen_random_uuid(),'RECONSIGN_COUNTER',decision_id::text,p.warehouse_id,now()-interval '90 minutes'
+            FROM products p WHERE p.id=sku;
+        END IF;
+    END LOOP;
+
+    SELECT * INTO STRICT source_order FROM orders WHERE id='aa000000-0000-4000-8000-000000000019';
+    SELECT oi.* INTO STRICT source_item FROM order_items oi WHERE oi.order_id=source_order.id ORDER BY oi.id LIMIT 1;
+    SELECT * INTO STRICT source_return FROM return_requests WHERE id='c0000000-0000-4000-8000-000000000007';
+    SELECT * INTO STRICT source_payment FROM payments WHERE status='SUCCESS' ORDER BY id LIMIT 1;
+    SELECT id INTO STRICT seller_wallet FROM wallets WHERE member_id=seller_id;
+    FOR r IN SELECT * FROM (VALUES (201,'AWAITING_PAYMENT'),(202,'PAID'),(203,'SHIPPING'),
+        (204,'DELIVERED'),(205,'FAILED'),(206,'GHN_RECIPIENT')) AS t(seq,state)
+    LOOP
+        sku := 'HCM-ASM-'||lpad((9000+r.seq)::text,6,'0');
+        original_receipt := pg_temp.seed_demo_stock(sku,r.seq,'SOLD',seller_id,10);
+        order_id := ('b4120500-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid;
+        item_id := ('b4120600-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid;
+        return_id := ('b4120700-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid;
+        SELECT current_price,p.warehouse_id INTO price,warehouse_id FROM products p WHERE p.id=sku;
+        payout := round(price*0.9,2);
+        INSERT INTO orders SELECT (jsonb_populate_record(NULL::orders,to_jsonb(source_order)||jsonb_build_object(
+            'id',order_id,'order_no','OD-2026-'||lpad((9000+r.seq)::text,6,'0'),'buyer_id',buyer_id,
+            'subtotal',price,'shipping_fee',0,'discount_amount',0,'total_amount',price,'voucher_id',NULL,
+            'payment_method','VNPAY','status','COMPLETED','ghn_tracking_code','LOCAL-DEMO-ORDER-'||r.seq,
+            'created_at',now()-interval '10 days','shipment_created_at',now()-interval '9 days',
+            'handed_over_at',now()-interval '9 days','expected_delivery_date',now()-interval '8 days',
+            'delivered_at',now()-interval '8 days','completed_at',now()-interval '5 days',
+            'payout_at',now()-interval '5 days','updated_at',now()))).*;
+        INSERT INTO order_items SELECT (jsonb_populate_record(NULL::order_items,to_jsonb(source_item)||jsonb_build_object(
+            'id',item_id,'order_id',order_id,'product_id',sku,'price_at_order',price,
+            'commission_rate_applied',0.1,'term_applied',1))).*;
+        INSERT INTO payments SELECT (jsonb_populate_record(NULL::payments,to_jsonb(source_payment)||jsonb_build_object(
+            'id',('b4120800-0000-4000-8000-'||lpad(r.seq::text,12,'0'))::uuid,'order_id',order_id,
+            'amount',price,'method','VNPAY','status','SUCCESS','paid_at',now()-interval '10 days',
+            'vnp_txn_ref','DEMO-B12-PAY-'||r.seq,'vnp_transaction_no','DEMO-B12-TX-'||r.seq))).*;
+        INSERT INTO return_requests SELECT (jsonb_populate_record(NULL::return_requests,to_jsonb(source_return)||jsonb_build_object(
+            'id',return_id,'order_id',order_id,'status','INVALID','reason','Demo gửi lại hàng: '||r.state,
+            'created_at',now()-interval '4 days','pickup_deadline',now()+interval '7 days','picked_up_at',NULL,
+            'resolved_at',CASE WHEN r.state='DELIVERED' THEN now()-interval '30 minutes' ELSE NULL END,
+            'invalid_return_choice',CASE WHEN r.state='FAILED' THEN 'WAREHOUSE_PICKUP' ELSE 'SHIP_BACK' END,
+            'ghn_return_tracking_code','LOCAL-DEMO-RETURN-'||r.seq,
+            'ship_back_status',CASE WHEN r.state='GHN_RECIPIENT' THEN 'SHIPPING' ELSE r.state END,
+            'ship_back_fee',25000,'ship_back_fee_deadline',CASE WHEN r.state='AWAITING_PAYMENT' THEN now()+interval '20 minutes' ELSE NULL END,
+            'ship_back_address_id',source_order.shipping_address_id,'ship_back_recipient_name',source_order.shipping_recipient_name,
+            'ship_back_phone',source_order.shipping_phone,'ship_back_address_detail',source_order.shipping_address_detail,
+            'ship_back_ward_name',source_order.shipping_ward_name,'ship_back_province_name',source_order.shipping_province_name,
+            'ship_back_payment_method',CASE WHEN r.state='GHN_RECIPIENT' THEN 'GHN_RECIPIENT' WHEN r.state<>'AWAITING_PAYMENT' THEN 'VNPAY' ELSE NULL END,
+            'ship_back_paid_at',CASE WHEN r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN now()-interval '3 hours' ELSE NULL END,
+            'ship_back_vnp_txn_ref',CASE WHEN r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN 'RSB-DEMO-'||r.seq ELSE NULL END,
+            'ship_back_tracking_code',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED','GHN_RECIPIENT') THEN 'LOCAL-DEMO-SB-'||r.seq ELSE NULL END,
+            'ship_back_shipped_at',CASE WHEN r.state IN ('SHIPPING','DELIVERED','FAILED','GHN_RECIPIENT') THEN now()-interval '2 hours' ELSE NULL END,
+            'ship_back_delivered_at',CASE WHEN r.state='DELIVERED' THEN now()-interval '30 minutes' ELSE NULL END,
+            'ship_back_failed_at',CASE WHEN r.state='FAILED' THEN now()-interval '30 minutes' ELSE NULL END))).*;
+        INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,created_at)
+        VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','ORDER_PAYMENT',price,'SUCCESS',
+            'Demo B12: thanh toán VNPay đơn gửi lại',order_id,now()-interval '10 days');
+        tx_id := gen_random_uuid();
+        INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,related_order_item_id,created_at)
+        VALUES(tx_id,'MEMBER',seller_wallet,'ORDER_PAYOUT',payout,'SUCCESS','Demo B12: thanh toán người ký gửi',order_id,item_id,now()-interval '5 days');
+        INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,related_order_item_id,counterpart_transaction_id,created_at)
+        VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','ORDER_PAYOUT',-payout,'SUCCESS',
+            'Demo B12: đối ứng người ký gửi',order_id,item_id,tx_id,now()-interval '5 days');
+        INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,created_at)
+        VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','COMMISSION_REVENUE',price-payout,'SUCCESS',
+            'Demo B12: hoa hồng đơn gửi lại',order_id,now()-interval '5 days');
+        IF r.state NOT IN ('AWAITING_PAYMENT','GHN_RECIPIENT') THEN
+            INSERT INTO wallet_transactions(id,wallet_type,wallet_id,type,amount,status,note,related_order_id,related_return_request_id,created_at)
+            VALUES(gen_random_uuid(),'PLATFORM','80000000-0000-4000-8000-000000000001','RETURN_SHIP_BACK_FEE',25000,'SUCCESS',
+                'Demo B12: phí gửi lại trả qua VNPay',order_id,return_id,now()-interval '3 hours');
+        END IF;
+        IF r.state='PAID' THEN
+            INSERT INTO queue_items(id,type,ref_id,warehouse_id,created_at)
+            VALUES(gen_random_uuid(),'RETURN_SHIP_BACK',return_id::text,warehouse_id,now()-interval '3 hours');
+        END IF;
+    END LOOP;
+END $scenarios$;
+DROP FUNCTION pg_temp.seed_demo_stock(text,integer,text,uuid,integer);
+
+
 -- =============================================================================
 -- 13. SỔ VÍ VÀ QUỸ NỀN TẢNG
 -- =============================================================================
@@ -2480,15 +2677,15 @@ INSERT INTO try_on_images (id, member_id, top_product_id, bottom_product_id, dre
                            model_type, image_url, created_at) VALUES
 ('e1000000-0000-4000-8000-000000000001', '2a000000-0000-4000-8000-000000000011',
  'HCM-ASM-000069', 'HCM-QT-000070', NULL, 'MALE',
- 'http://localhost:8080/files/try-on/226eff4c-4041-4c9e-8130-a9a83900cfc3.png',
+ '/files/seed/try-on/226eff4c-4041-4c9e-8130-a9a83900cfc3.png',
  now() - interval '2 days'),
 ('e1000000-0000-4000-8000-000000000002', '2a000000-0000-4000-8000-000000000011',
  NULL, NULL, 'HCM-D-000042', 'FEMALE',
- 'http://localhost:8080/files/try-on/2373914e-b046-4446-a963-d504e6fd618f.png',
+ '/files/seed/try-on/2373914e-b046-4446-a963-d504e6fd618f.png',
  now() - interval '1 day'),
 ('e1000000-0000-4000-8000-000000000003', '2a000000-0000-4000-8000-000000000013',
  NULL, NULL, 'HCM-VL-000046', 'FEMALE',
- 'http://localhost:8080/files/try-on/6319d20c-e099-48ca-9dc2-11bd38f3d266.png',
+ '/files/seed/try-on/6319d20c-e099-48ca-9dc2-11bd38f3d266.png',
  now() - interval '6 hours');
 
 -- Phiên thử đồ real-time qua webcam. model_id ghim đúng version như cấu hình
@@ -2862,7 +3059,8 @@ SELECT setval('product_sku_seq',
 --   2 kho (TP.HCM + Hà Nội)        18 danh mục       20 thương hiệu
 --   18 tài khoản (4 ORGANIZATION)   4 gói VIP         2 mẫu voucher + 6 luật theo hạng
 --   29 tham số hệ thống            6 từ khoá vi phạm
---   91 sản phẩm, trong đó 57 ĐANG BÁN:
+--   Số liệu nền dưới đây chưa cộng 12 ca B12 cuối file (6 thương lượng + 6 gửi lại).
+--   91 sản phẩm nền, trong đó 57 ĐANG BÁN:
 --        - 25 áo (tryon_slot = TOP)      áo thun, sơ mi, polo, len, hoodie, khoác,
 --                                        blazer, áo kiểu
 --        - 20 quần/chân váy (BOTTOM)     jeans, tây, kaki, short, jogger, chân váy
@@ -2893,3 +3091,11 @@ SELECT setval('product_sku_seq',
 --   7 dòng gói thành viên (1 CANCELLED do quá hạn thanh toán); 7 lần thanh toán gói;
 --   11 voucher trong ví (1 sắp hết hạn trong 3 ngày, đã được nhắc)
 -- #############################################################################
+
+-- B12 bổ sung: 6 ca thương lượng HCM-ASM-009101..009106 (AWAITING_PRICE, PROPOSED,
+-- COUNTER_OFFERED, CONFIRMED, DECLINED, EXPIRED), xem bằng member1@rehome.com.
+-- 6 ca gửi lại HCM-ASM-009201..009206 / OD-2026-009201..009206: AWAITING_PAYMENT,
+-- PAID, SHIPPING, DELIVERED, FAILED, SHIPPING do người nhận trả GHN. Member1 là người
+-- mua, member2 là người ký gửi. Mã LOCAL-DEMO không in được nhãn thật; dùng ca
+-- AWAITING_PAYMENT hoặc PAID để thử tạo vận đơn sandbox rồi in.
+-- Số dư ví/quỹ và mã bút toán được tính lại ở bước tổng hợp hiện có sau các ca này.

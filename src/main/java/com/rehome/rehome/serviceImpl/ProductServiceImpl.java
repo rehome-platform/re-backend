@@ -78,6 +78,7 @@ public class ProductServiceImpl implements ProductService {
     private final ProductPriceChangeRepository productPriceChangeRepository;
     private final ProductMapper productMapper;
     private final EndOfTermDecisionRepository endOfTermDecisionRepository;
+    private final ReConsignNegotiationHistoryRepository negotiationHistoryRepository;
     private final ItemWithdrawalRequestRepository itemWithdrawalRequestRepository;
     private final DegradedItemCaseRepository degradedItemCaseRepository;
     private final ConsignmentReceiptRepository receiptRepository;
@@ -276,11 +277,13 @@ public class ProductServiceImpl implements ProductService {
                 : donationRepository.findForProducts(donatedIds).stream().collect(Collectors.toMap(
                         d -> d.getProduct().getId(), this::toDonationInfo, (first, next) -> first));
 
+        int maxCounterRounds = maxCounterRounds();
         return page.map(p -> {
             MyProductResponse response = productMapper.toMyProduct(
                     p, photos.get(p.getId()), decisions.get(p.getId()),
                     hasOrderToShow(p.getStatus()) ? orderItems.get(p.getId()) : null,
                     withdrawals.get(p.getId()), degradedCases.get(p.getId()));
+            enrichNegotiation(response, decisions.get(p.getId()), maxCounterRounds, null);
             if (p.getStatus() == ProductStatus.DONATED) {
                 response.setDonation(donations.get(p.getId()));
             }
@@ -328,11 +331,34 @@ public class ProductServiceImpl implements ProductService {
                                 c.getChangedAt(), c.getOldPrice(), c.getNewPrice()))
                         .toList(),
                 buildTermHistory(product, changes));
+        List<MyProductResponse.NegotiationHistoryItem> negotiationHistory = decision == null ? List.of()
+                : negotiationHistoryRepository.findByDecision_IdOrderByCreatedAtAsc(decision.getId()).stream()
+                        .map(h -> new MyProductResponse.NegotiationHistoryItem(
+                                h.getActor(), h.getAction(), h.getPrice(), h.getNote(), h.getCreatedAt())).toList();
+        enrichNegotiation(response, decision, maxCounterRounds(), negotiationHistory);
         if (product.getStatus() == ProductStatus.DONATED) {
             donationRepository.findForProducts(List.of(id)).stream().findFirst()
                     .map(this::toDonationInfo).ifPresent(response::setDonation);
         }
         return response;
+    }
+
+    private int maxCounterRounds() {
+        int value = systemConfigReader.getInt(SystemConfigKeys.RE_CONSIGN_MAX_COUNTER_ROUNDS,
+                SystemConfigKeys.DEFAULT_RE_CONSIGN_MAX_COUNTER_ROUNDS);
+        return value > 0 ? value : SystemConfigKeys.DEFAULT_RE_CONSIGN_MAX_COUNTER_ROUNDS;
+    }
+
+    private void enrichNegotiation(MyProductResponse response, EndOfTermDecision decision, int maxRounds,
+            List<MyProductResponse.NegotiationHistoryItem> history) {
+        if (response == null || decision == null || response.getEndOfTermDecision() == null) return;
+        var original = response.getEndOfTermDecision();
+        response.setEndOfTermDecision(new MyProductResponse.EndOfTermDecisionInfo(
+                original.id(), original.deadline(), original.decision(), original.newReceiptId(),
+                original.decidedAt(), original.takenBackAt(), original.pickupDeadline(),
+                decision.getReConsignStatus(), decision.getProposalDeadline(), decision.getCounterRoundsUsed(), maxRounds,
+                decision.getMemberCounterPrice(), decision.getMemberCounterNote(), decision.getCounteredAt(),
+                decision.getModeratorResponse(), decision.getModeratorResponseNote(), decision.getRespondedAt(), history));
     }
 
     private MyProductResponse.DonationInfo toDonationInfo(Donation donation) {

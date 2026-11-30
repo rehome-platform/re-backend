@@ -1513,8 +1513,16 @@ public class OrderServiceImpl implements OrderService {
         }
 
         order.setGhnTrackingCode(ghnResponse.getData().getOrderCode());
-        order.setExpectedDeliveryDate(parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime()));
-        order.setShipmentCreatedAt(Instant.now());
+        Instant shipmentCreatedAt = Instant.now();
+        Instant expectedDelivery = parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime());
+        if (expectedDelivery != null && (expectedDelivery.isBefore(shipmentCreatedAt)
+                || (order.getCreatedAt() != null && expectedDelivery.isBefore(order.getCreatedAt())))) {
+            log.warn("Ignoring stale GHN delivery estimate: orderNo={} expected={} shipmentCreatedAt={}",
+                    order.getOrderNo(), expectedDelivery, shipmentCreatedAt);
+            expectedDelivery = null;
+        }
+        order.setExpectedDeliveryDate(expectedDelivery);
+        order.setShipmentCreatedAt(shipmentCreatedAt);
         order.setStatus(OrderStatus.PACKED);
         businessNotifications.order(order, "Đơn hàng đã đóng gói", "đã đóng gói · Mã GHN " + order.getGhnTrackingCode() + ".");
         orderRepository.save(order);

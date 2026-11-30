@@ -15,7 +15,7 @@
 | B9 | Verify tổ chức nhận note (alias verificationNote), lưu và đọc lại trong dữ liệu xác minh riêng tư. |
 | B10 | Không làm thêm, theo yêu cầu rút task. |
 | B11 | Việt hóa lý do hết hạn thanh toán VNPay cho giao dịch mới và có script sửa các dòng cũ dùng đúng thông báo tiếng Anh. |
-| B12 | Sửa đổi pháp lý Ánh Dương; thêm đủ giấy tờ và hai ảnh demo cho CLB; thêm 6 ca thương lượng và 6 ca gửi lại hàng. |
+| B12 | Sửa đổi pháp lý Ánh Dương; thêm đủ giấy tờ và hai ảnh demo cho CLB; thêm 6 ca thương lượng và 5 ca gửi lại hàng. |
 | B13 | Đã có trạng thái in tem trong DB, danh sách chưa in qua ngày và PDF A4 nhiều tem. |
 | B14 | Bổ sung API ban-preview chỉ đọc cho ADMIN. |
 | B15 | Lưu bỏ qua đề xuất khóa ở server; báo cáo mới hợp lệ mở lại đề xuất. |
@@ -28,7 +28,7 @@
 
 `result` có `id`, `ghnTrackingCode`, `size`, `printUrl`. FE mở `result.printUrl`. Route cũ `/reshipment-label` vẫn hoạt động. Khổ hỗ trợ: A5, 80x80, 52x70.
 
-GET chỉ in vận đơn đã có. Tạo vận đơn bằng `POST /return-requests/{id}/reshipment`; dùng chung `shipBackTrackingCode` và trạng thái của develop. Người nhận trả cước GHN khi chưa thanh toán trên app; nếu đã trả phí thì không thu lại. Không tạo vận đơn trùng. Mã `LOCAL-DEMO-*` trong seed không in nhãn thật được.
+GET chỉ in vận đơn đã có. Tạo vận đơn bằng `POST /return-requests/{id}/reshipment`; dùng chung `shipBackTrackingCode` và trạng thái của develop. Từ đợt 2 (B21), người mua bắt buộc trả phí trước bằng Ví/VNPay; chưa PAID trả 409 RETURN_SHIP_BACK_NOT_PAID. GHN không thu phí lần hai. Không tạo vận đơn trùng. Mã `LOCAL-DEMO-*` trong seed không in nhãn thật được.
 
 ## B2: tìm lại đơn PACKED chưa bàn giao
 
@@ -103,7 +103,7 @@ Danh sách không query hoặc trả lịch sử. Giữ nguyên enum moderatorRe
 `scripts/seed_demo_full.sql` là script RESET cho DB demo, có TRUNCATE. Không chạy trên DB thật để nâng cấp.
 
 - Thương lượng: HCM-ASM-009101..009106 lần lượt AWAITING_PRICE, PROPOSED, COUNTER_OFFERED, CONFIRMED, DECLINED, EXPIRED; Member1 sở hữu.
-- Gửi lại: OD-2026-009201..009206 lần lượt AWAITING_PAYMENT, PAID, SHIPPING, DELIVERED, FAILED, SHIPPING/GHN_RECIPIENT; Member1 là người mua, Member2 ký gửi.
+- Gửi lại: OD-2026-009201..009205 lần lượt AWAITING_PAYMENT, PAID, SHIPPING, DELIVERED, FAILED; Member1 là người mua, Member2 ký gửi.
 - Ảnh quần/áo mẫu ở `/files/seed/tryon/top.png`, `/files/seed/tryon/bottom.png`; ba ảnh thử đồ ở `/files/seed/try-on/...`. Các file có sẵn trong JAR, không phụ thuộc thư mục uploads của laptop, dùng được cả local storage và Cloudinary.
 - Giấy tờ và CCCD chỉ là mẫu ghi rõ DEMO. Chúng vẫn đi qua các API legal-files có xác thực, không mở public thư mục giấy tờ.
 - URL CDN thực không bị đổi. URL /files và localhost cũ được trả theo host request. Có thể cấu hình `PUBLIC_FILE_BASE_URL=https://<host-BE-thật>/files` nếu hạ tầng cần host cố định. Forwarded headers đã được bật.
@@ -119,6 +119,6 @@ Không có migration trực tiếp lên Azure hay gọi GHN thật trong lần s
 
 - `mvn package`: BUILD SUCCESS, 2.508 test, 0 failure/error/skipped; có test HTTP đúng URL B1, dữ liệu B4, chặn sai kho ở B5/B6, ETA cũ và đọc file thật qua hai storage provider.
 - Chạy schema PostgreSQL sinh từ entity, toàn bộ seed và migration trong PostgreSQL tạm chạy bằng WASM; migration chạy liên tiếp hai lần thành công. Đây không phải DB Azure.
-- Kiểm tra các ca seed: 6 trạng thái thương lượng, 6 ca gửi lại, hồ sơ CLB đủ tài liệu/CCCD, thay đổi pháp lý hợp lệ, sổ ví khớp số dư, không còn URL localhost trong ảnh/giấy tờ mẫu và không còn ETA trước thời điểm tạo.
+- Kiểm tra các ca seed: 6 trạng thái thương lượng, 5 ca gửi lại, hồ sơ CLB đủ tài liệu/CCCD, thay đổi pháp lý hợp lệ, sổ ví khớp số dư, không còn URL localhost trong ảnh/giấy tờ mẫu và không còn ETA trước thời điểm tạo.
 - Kiểm tra JAR thực tế: đủ 8 tài nguyên demo, các ảnh decode được và PDF có dữ liệu hợp lệ.
 - GHN được mock trong test; cần kiểm thử sandbox với vận đơn thật sau triển khai. Chưa commit/push/deploy Azure.

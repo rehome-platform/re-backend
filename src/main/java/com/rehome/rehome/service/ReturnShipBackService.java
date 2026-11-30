@@ -25,5 +25,4 @@ public interface ReturnShipBackService {
 
     ReturnRequestResponse ship(Account moderator, UUID returnRequestId);
 
-    ReturnRequestResponse shipWithRecipientFee(Account moderator, UUID returnRequestId);
 }

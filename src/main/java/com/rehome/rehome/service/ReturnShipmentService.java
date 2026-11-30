@@ -65,7 +65,7 @@ public class ReturnShipmentService {
 
     public ShipmentLabelResponse createReshipment(Account moderator, UUID id) {
         // Reuse the current ship-back transaction, tracking code and webhook lifecycle.
-        var response = shipBack.shipWithRecipientFee(moderator, id);
+        var response = shipBack.ship(moderator, id);
         return ShipmentLabelResponse.builder().id(id.toString())
                 .ghnTrackingCode(response.getShipBackTrackingCode()).build();
     }

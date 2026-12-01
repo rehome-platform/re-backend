@@ -69,6 +69,7 @@ class ProductImageUploadTest {
     void batchProviderFailureBlocksTheUnclassifiedImage() throws Exception {
         when(gemini.classify(any(), anyString())).thenReturn(ImageKind.TOP)
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/image.jpg");
 
         mvc.perform(multipart("/uploads/batch").file(image("files", "first.jpg"))
                         .file(image("files", "second.jpg")).param("folder", "PRODUCTS"))

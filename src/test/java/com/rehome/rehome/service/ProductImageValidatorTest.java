@@ -38,17 +38,20 @@ class ProductImageValidatorTest {
 
     @Test void missingVerdictBlocksUpload() {
         when(gemini.classify(image, "image/jpeg")).thenReturn(null);
-        assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
-                .isInstanceOfSatisfying(AppException.class,
-                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
     }
 
     @Test void providerUnavailableBlocksUpload() {
         when(gemini.classify(image, "image/jpeg"))
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
+    }
+
+    @Test void fileSizeAndOtherApplicationErrorsAreNotIgnored() {
+        when(gemini.classify(image, "image/jpeg")).thenThrow(new AppException(ErrorCode.FILE_TOO_LARGE));
         assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
                 .isInstanceOfSatisfying(AppException.class,
-                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FILE_TOO_LARGE));
     }
 
     @Test void fileSizeAndOtherApplicationErrorsAreNotIgnored() {

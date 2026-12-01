@@ -445,6 +445,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 .orElseThrow(() -> new AppException(ErrorCode.RETURN_REQUEST_NOT_FOUND));
 
         requireReturnWarehouse(moderator, returnRequest);
+        queueService.requireNotClaimedByOther(QueueType.RETURN_SHIP_BACK, returnRequestId.toString(), moderator);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.INVALID) {
             throw new ConflictException("Yêu cầu trả hàng không ở trạng thái không hợp lệ.", "RETURN_NOT_INVALID");

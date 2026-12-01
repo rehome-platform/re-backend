@@ -336,6 +336,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
         requireReturnWarehouse(moderator, returnRequest);
+        queueService.requireNotClaimedByOther(QueueType.RETURN, id.toString(), moderator);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.PENDING) {
             throw new ConflictException("Yêu cầu trả hàng không ở trạng thái chờ duyệt.", "RETURN_NOT_PENDING");
@@ -414,6 +415,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
         requireReturnWarehouse(moderator, returnRequest);
+        queueService.requireNotClaimedByOther(QueueType.RETURN, id.toString(), moderator);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.INSPECTING
                 && returnRequest.getStatus() != ReturnRequestStatus.SHIPPED_BACK) {
@@ -459,6 +461,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .orElseThrow(() -> new IllegalArgumentException("Return request not found"));
 
         requireReturnWarehouse(moderator, returnRequest);
+        queueService.requireNotClaimedByOther(QueueType.RETURN, id.toString(), moderator);
 
         if (returnRequest.getStatus() != ReturnRequestStatus.INSPECTING) {
             throw new ConflictException("Chưa kiểm tra hàng trả về.", "RETURN_NOT_INSPECTING");
@@ -518,6 +521,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         ReturnRequest request = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Return request not found"));
         requireReturnWarehouse(moderator, request);
+        queueService.requireNotClaimedByOther(QueueType.RETURN, id.toString(), moderator);
         return approve(id);
     }
 
@@ -862,6 +866,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu trả hàng."));
         requireReturnWarehouse(moderator, returnRequest);
+        queueService.requireNotClaimedByOther(QueueType.RETURN, id.toString(), moderator);
 
         if (returnRequest.getStatus() == ReturnRequestStatus.LOST) {
             return toResponseWithPhotos(returnRequest);

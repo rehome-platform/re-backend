@@ -55,9 +55,18 @@ public interface EndOfTermDecisionRepository extends JpaRepository<EndOfTermDeci
 
     @Query("select d from EndOfTermDecision d join fetch d.product p "
             + "where p.member.id = :memberId "
+            + "and p.status = com.rehome.rehome.entity.enums.ProductStatus.WITHDRAWN "
             + "and d.decision = com.rehome.rehome.entity.enums.EndOfTermChoice.TAKE_BACK "
             + "and d.takenBackAt is null order by d.deadline asc")
     List<EndOfTermDecision> findPendingTakeBackByMemberId(@Param("memberId") UUID memberId);
+
+    @Query("select d from EndOfTermDecision d join fetch d.product p "
+            + "where p.member.id = :memberId and p.warehouse.id = :warehouseId "
+            + "and p.status = com.rehome.rehome.entity.enums.ProductStatus.WITHDRAWN "
+            + "and d.decision = com.rehome.rehome.entity.enums.EndOfTermChoice.TAKE_BACK "
+            + "and d.takenBackAt is null order by d.deadline asc")
+    List<EndOfTermDecision> findPendingTakeBackByMemberIdAndWarehouseId(
+            @Param("memberId") UUID memberId, @Param("warehouseId") UUID warehouseId);
 
     @Query("select d from EndOfTermDecision d join fetch d.product p "
             + "where d.decision = :decision and d.takenBackAt is null and d.decidedAt < :cutoff")

@@ -71,12 +71,12 @@ class CounterServiceImplTest {
         var identity = CounterIdentityConfirmation.builder().accountId(memberId).confirmedBy(moderator)
                 .confirmedAt(Instant.now().minusSeconds(30)).expiresAt(Instant.now().plusSeconds(600)).build();
         when(identityConfirmationRepository.findById(memberId)).thenReturn(Optional.of(identity));
-        var tasks = service.getTasks(memberId);
+        var tasks = service.getTasks(moderatorWithWarehouse, memberId);
         assertThat(tasks.isIdentityConfirmed()).isTrue();
         assertThat(tasks.getIdentityExpiresAt()).isEqualTo(identity.getExpiresAt());
         assertThat(tasks.getIdentityConfirmedBy()).isEqualTo(moderator.getId());
         identity.setExpiresAt(Instant.now().minusSeconds(1));
-        assertThat(service.getTasks(memberId).isIdentityConfirmed()).isFalse();
+        assertThat(service.getTasks(moderatorWithWarehouse, memberId).isIdentityConfirmed()).isFalse();
     }
 
 
@@ -141,7 +141,9 @@ class CounterServiceImplTest {
             case "END_OF_TERM_TAKE_BACK" -> {
                 var item = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
                 item.getProduct().setWarehouse(foreign);
-                when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(item));
+                when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(item));
+                when(productRepository.findByIdForUpdate(item.getProduct().getId()))
+                        .thenReturn(Optional.of(item.getProduct()));
             }
             case "INVALID_RETURN_PICKUP" -> {
                 var item = returnRequest(member, ReturnRequestStatus.INVALID, InvalidReturnChoice.WAREHOUSE_PICKUP, null);
@@ -424,10 +426,62 @@ class CounterServiceImplTest {
     void getTasks_memberNotFound_throws() {
         when(memberProfileRepository.existsById(memberId)).thenReturn(false);
 
-        assertErrorCode(() -> service.getTasks(memberId), ErrorCode.MEMBER_NOT_FOUND);
+        assertErrorCode(() -> service.getTasks(moderatorWithWarehouse, memberId), ErrorCode.MEMBER_NOT_FOUND);
 
         verifyNoInteractions(consignmentFormRepository);
         verifyNoRecordRepoTouched();
+    }
+
+    @Test
+    @DisplayName("getTasks: cả năm nhóm việc đều được truy vấn theo kho của Moderator")
+    void getTasks_scopesAllFiveGroupsToModeratorWarehouse() {
+        UUID hcmWarehouseId = UUID.randomUUID();
+        UUID hnWarehouseId = UUID.randomUUID();
+        Account hcmModerator = Account.builder().id(UUID.randomUUID())
+                .warehouse(Warehouse.builder().id(hcmWarehouseId).build()).build();
+        Account hnModerator = Account.builder().id(UUID.randomUUID())
+                .warehouse(Warehouse.builder().id(hnWarehouseId).build()).build();
+        when(memberProfileRepository.existsById(memberId)).thenReturn(true);
+
+        service.getTasks(hcmModerator, memberId);
+        service.getTasks(hnModerator, memberId);
+
+        verify(consignmentFormRepository).findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
+                eq(memberId), eq(hcmWarehouseId), any());
+        verify(consignmentFormRepository).findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
+                eq(memberId), eq(hnWarehouseId), any());
+        verify(itemWithdrawalRequestRepository).findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                memberId, hcmWarehouseId, ItemWithdrawalStatus.PENDING_PICKUP);
+        verify(itemWithdrawalRequestRepository).findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                memberId, hnWarehouseId, ItemWithdrawalStatus.PENDING_PICKUP);
+        verify(endOfTermDecisionRepository).findPendingTakeBackByMemberIdAndWarehouseId(memberId, hcmWarehouseId);
+        verify(endOfTermDecisionRepository).findPendingTakeBackByMemberIdAndWarehouseId(memberId, hnWarehouseId);
+        verify(degradedItemCaseRepository).findPendingPickupByMemberIdAndWarehouseId(memberId, hcmWarehouseId);
+        verify(degradedItemCaseRepository).findPendingPickupByMemberIdAndWarehouseId(memberId, hnWarehouseId);
+        verify(returnRequestRepository).findRecentInvalidByBuyerIdAndWarehouseId(eq(memberId), eq(hcmWarehouseId), any());
+        verify(returnRequestRepository).findRecentInvalidByBuyerIdAndWarehouseId(eq(memberId), eq(hnWarehouseId), any());
+    }
+
+    @Test
+    @DisplayName("getTasks: TAKE_BACK chỉ hiện khi sản phẩm vẫn đang WITHDRAWN")
+    void getTasks_hidesEndOfTermItemsNoLongerWithdrawn() {
+        EndOfTermDecision unclaimed = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
+        unclaimed.setId(UUID.randomUUID());
+        unclaimed.getProduct().setStatus(ProductStatus.UNCLAIMED);
+        EndOfTermDecision donated = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
+        donated.setId(UUID.randomUUID());
+        donated.getProduct().setStatus(ProductStatus.DONATED);
+        EndOfTermDecision withdrawn = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
+        withdrawn.setId(UUID.randomUUID());
+        withdrawn.getProduct().setStatus(ProductStatus.WITHDRAWN);
+        when(memberProfileRepository.existsById(memberId)).thenReturn(true);
+        when(endOfTermDecisionRepository.findPendingTakeBackByMemberIdAndWarehouseId(memberId, warehouseId))
+                .thenReturn(List.of(unclaimed, donated, withdrawn));
+
+        MemberTasksResponse result = service.getTasks(moderatorWithWarehouse, memberId);
+
+        assertThat(result.getPendingEndOfTerm()).extracting(MemberTasksResponse.PendingEndOfTermItem::getId)
+                .containsExactly(withdrawn.getId());
     }
 
     @Test
@@ -436,15 +490,15 @@ class CounterServiceImplTest {
         List<ConsignmentFormStatus> openStatuses =
                 List.of(ConsignmentFormStatus.PENDING, ConsignmentFormStatus.APPROVED, ConsignmentFormStatus.INSPECTING);
         when(memberProfileRepository.existsById(memberId)).thenReturn(true);
-        when(consignmentFormRepository.findByMember_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), eq(openStatuses)))
+        when(consignmentFormRepository.findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), eq(warehouseId), eq(openStatuses)))
                 .thenReturn(List.of());
-        when(itemWithdrawalRequestRepository.findByMember_IdAndStatusOrderByCreatedAtAsc(
-                memberId, ItemWithdrawalStatus.PENDING_PICKUP)).thenReturn(List.of());
-        when(endOfTermDecisionRepository.findPendingTakeBackByMemberId(memberId)).thenReturn(List.of());
-        when(degradedItemCaseRepository.findPendingPickupByMemberId(memberId)).thenReturn(List.of());
-        when(returnRequestRepository.findRecentInvalidByBuyerId(eq(memberId), any())).thenReturn(List.of());
+        when(itemWithdrawalRequestRepository.findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                memberId, warehouseId, ItemWithdrawalStatus.PENDING_PICKUP)).thenReturn(List.of());
+        when(endOfTermDecisionRepository.findPendingTakeBackByMemberIdAndWarehouseId(memberId, warehouseId)).thenReturn(List.of());
+        when(degradedItemCaseRepository.findPendingPickupByMemberIdAndWarehouseId(memberId, warehouseId)).thenReturn(List.of());
+        when(returnRequestRepository.findRecentInvalidByBuyerIdAndWarehouseId(eq(memberId), eq(warehouseId), any())).thenReturn(List.of());
 
-        MemberTasksResponse result = service.getTasks(memberId);
+        MemberTasksResponse result = service.getTasks(moderatorWithWarehouse, memberId);
 
         assertThat(result.getPendingForms()).isEmpty();
         assertThat(result.getPendingWithdrawals()).isEmpty();
@@ -466,13 +520,13 @@ class CounterServiceImplTest {
         when(link.getFormId()).thenReturn(form.getId());
         when(link.getProductId()).thenReturn(product.getId());
         when(memberProfileRepository.existsById(memberId)).thenReturn(true);
-        when(consignmentFormRepository.findByMember_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), any()))
+        when(consignmentFormRepository.findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), eq(warehouseId), any()))
                 .thenReturn(List.of(form));
         when(consignmentReceiptRepository.findLatestByFormIds(List.of(form.getId()))).thenReturn(List.of(receipt));
         when(productRepository.findProductIdsByFormIds(List.of(form.getId()))).thenReturn(List.of(link));
         when(productRepository.findAllById(any())).thenReturn(List.of(product));
 
-        var task = service.getTasks(memberId).getPendingForms().get(0);
+        var task = service.getTasks(moderatorWithWarehouse, memberId).getPendingForms().get(0);
         assertThat(task.getReceiptId()).isEqualTo(receipt.getId());
         assertThat(task.getConfirmedAt()).isEqualTo(receipt.getConfirmedAt());
         assertThat(task.getProductSku()).isEqualTo("SKU-ORIGINAL");
@@ -481,18 +535,18 @@ class CounterServiceImplTest {
         assertThat(task.getActiveWithdrawalStatus()).isNull();
         assertThat(task.getDisplayStatus()).isEqualTo("ON_SALE");
         assertThat(task.getResumeStep()).isEqualTo(com.rehome.rehome.entity.enums.ModeratorResumeStep.COMPLETED);
-        verify(consignmentFormRepository).findByMember_IdAndStatusInOrderByCreatedAtAsc(memberId,
+        verify(consignmentFormRepository).findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(memberId, warehouseId,
                 List.of(ConsignmentFormStatus.PENDING, ConsignmentFormStatus.APPROVED, ConsignmentFormStatus.INSPECTING));
 
         when(productRepository.findProductIdsByFormIds(List.of(form.getId()))).thenReturn(List.of());
-        task = service.getTasks(memberId).getPendingForms().get(0);
+        task = service.getTasks(moderatorWithWarehouse, memberId).getPendingForms().get(0);
         assertThat(task.getProductSku()).isNull();
         assertThat(task.getResumeStep()).isEqualTo(com.rehome.rehome.entity.enums.ModeratorResumeStep.STOCK_IN);
         receipt.setConfirmedAt(null);
-        task = service.getTasks(memberId).getPendingForms().get(0);
+        task = service.getTasks(moderatorWithWarehouse, memberId).getPendingForms().get(0);
         assertThat(task.getResumeStep()).isEqualTo(com.rehome.rehome.entity.enums.ModeratorResumeStep.AWAIT_MEMBER_CONFIRM);
         when(consignmentReceiptRepository.findLatestByFormIds(List.of(form.getId()))).thenReturn(List.of());
-        task = service.getTasks(memberId).getPendingForms().get(0);
+        task = service.getTasks(moderatorWithWarehouse, memberId).getPendingForms().get(0);
         assertThat(task.getReceiptId()).isNull();
         assertThat(task.getResumeStep()).isEqualTo(com.rehome.rehome.entity.enums.ModeratorResumeStep.INSPECTION);
     }
@@ -519,14 +573,14 @@ class CounterServiceImplTest {
         var pickup = ItemWithdrawalRequest.builder().id(UUID.randomUUID()).product(products.get(1))
                 .status(ItemWithdrawalStatus.PENDING_PICKUP).build();
         when(memberProfileRepository.existsById(memberId)).thenReturn(true);
-        when(consignmentFormRepository.findByMember_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), any()))
+        when(consignmentFormRepository.findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), eq(warehouseId), any()))
                 .thenReturn(forms);
         when(productRepository.findProductIdsByFormIds(any())).thenReturn(links);
         when(productRepository.findAllById(any())).thenReturn(products);
         when(itemWithdrawalRequestRepository.findByProductIdsAndStatusIn(any(), any()))
                 .thenReturn(List.of(approval, pickup));
 
-        var items = service.getTasks(memberId).getPendingForms();
+        var items = service.getTasks(moderatorWithWarehouse, memberId).getPendingForms();
 
         assertThat(items.get(0).getActiveWithdrawalId()).isEqualTo(approval.getId());
         assertThat(items.get(0).getActiveWithdrawalStatus()).isEqualTo(ItemWithdrawalStatus.PENDING_APPROVAL);
@@ -548,7 +602,8 @@ class CounterServiceImplTest {
     @DisplayName("getTasks: map đúng dữ liệu của cả 5 nhóm việc")
     void getTasks_mapsAllGroups() {
         Instant now = Instant.parse("2026-10-13T08:00:00Z");
-        Product product = Product.builder().id("Q7-AK-000845").name("Áo khoác denim").member(member).build();
+        Product product = Product.builder().id("Q7-AK-000845").name("Ao khoac denim").member(member)
+                .status(ProductStatus.WITHDRAWN).build();
 
         ConsignmentForm form = ConsignmentForm.builder()
                 .id(UUID.randomUUID())
@@ -588,18 +643,18 @@ class CounterServiceImplTest {
         OrderItem orderItem = OrderItem.builder().id(UUID.randomUUID()).order(order).product(product).build();
 
         when(memberProfileRepository.existsById(memberId)).thenReturn(true);
-        when(consignmentFormRepository.findByMember_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), any()))
+        when(consignmentFormRepository.findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(eq(memberId), eq(warehouseId), any()))
                 .thenReturn(List.of(form));
-        when(itemWithdrawalRequestRepository.findByMember_IdAndStatusOrderByCreatedAtAsc(
-                memberId, ItemWithdrawalStatus.PENDING_PICKUP)).thenReturn(List.of(withdrawal));
-        when(endOfTermDecisionRepository.findPendingTakeBackByMemberId(memberId)).thenReturn(List.of(decision));
-        when(degradedItemCaseRepository.findPendingPickupByMemberId(memberId)).thenReturn(List.of(degradedCase));
-        when(returnRequestRepository.findRecentInvalidByBuyerId(eq(memberId), any()))
+        when(itemWithdrawalRequestRepository.findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                memberId, warehouseId, ItemWithdrawalStatus.PENDING_PICKUP)).thenReturn(List.of(withdrawal));
+        when(endOfTermDecisionRepository.findPendingTakeBackByMemberIdAndWarehouseId(memberId, warehouseId)).thenReturn(List.of(decision));
+        when(degradedItemCaseRepository.findPendingPickupByMemberIdAndWarehouseId(memberId, warehouseId)).thenReturn(List.of(degradedCase));
+        when(returnRequestRepository.findRecentInvalidByBuyerIdAndWarehouseId(eq(memberId), eq(warehouseId), any()))
                 .thenReturn(List.of(invalidReturn));
         when(orderItemRepository.findAllByOrder_IdInOrderByIdAsc(List.of(order.getId())))
                 .thenReturn(List.of(orderItem));
 
-        MemberTasksResponse result = service.getTasks(memberId);
+        MemberTasksResponse result = service.getTasks(moderatorWithWarehouse, memberId);
 
         assertThat(result.getPendingForms()).hasSize(1);
         MemberTasksResponse.PendingFormItem f = result.getPendingForms().get(0);
@@ -896,7 +951,8 @@ class CounterServiceImplTest {
     // ---------------------------------------------------------------- handover - END_OF_TERM_TAKE_BACK
 
     private EndOfTermDecision endOfTermDecision(Account owner, EndOfTermChoice choice, Instant takenBackAt) {
-        Product product = Product.builder().id("SKU-001").member(owner).warehouse(moderator.getWarehouse()).build();
+        Product product = Product.builder().id("SKU-001").member(owner).warehouse(moderator.getWarehouse())
+                .status(ProductStatus.WITHDRAWN).build();
         return EndOfTermDecision.builder()
                 .id(refId)
                 .product(product)
@@ -911,19 +967,41 @@ class CounterServiceImplTest {
     @DisplayName("handover END_OF_TERM_TAKE_BACK: thành công -> takenBackAt được set")
     void handover_endOfTerm_success() {
         EndOfTermDecision decision = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
-        when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(decision));
+        when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(decision));
+        when(productRepository.findByIdForUpdate("SKU-001")).thenReturn(Optional.of(decision.getProduct()));
         CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
 
         service.handover(moderator, request);
 
         assertThat(decision.getTakenBackAt()).isNotNull();
+        verify(endOfTermDecisionRepository).findByIdForUpdate(refId);
+        verify(productRepository).findByIdForUpdate("SKU-001");
         verify(endOfTermDecisionRepository).save(decision);
+    }
+
+    @Test
+    @DisplayName("handover END_OF_TERM_TAKE_BACK: UNCLAIMED và DONATED bị từ chối, không cập nhật quyết định")
+    void handover_endOfTerm_nonWithdrawnProduct_isRejected() {
+        for (ProductStatus status : List.of(ProductStatus.UNCLAIMED, ProductStatus.DONATED)) {
+            EndOfTermDecision decision = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, null);
+            decision.getProduct().setStatus(status);
+            when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(decision));
+            when(productRepository.findByIdForUpdate("SKU-001")).thenReturn(Optional.of(decision.getProduct()));
+            CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
+
+            assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_ITEM_NOT_WITHDRAWN);
+
+            assertThat(decision.getTakenBackAt()).isNull();
+            verify(endOfTermDecisionRepository, never()).save(decision);
+            verify(productRepository, never()).save(any());
+            org.mockito.Mockito.reset(endOfTermDecisionRepository, productRepository);
+        }
     }
 
     @Test
     @DisplayName("handover END_OF_TERM_TAKE_BACK: không tìm thấy refId -> COUNTER_RECORD_NOT_FOUND")
     void handover_endOfTerm_notFound_throws() {
-        when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.empty());
+        when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.empty());
         CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -935,7 +1013,7 @@ class CounterServiceImplTest {
     @DisplayName("handover END_OF_TERM_TAKE_BACK: quyết định không phải TAKE_BACK -> COUNTER_RECORD_NOT_FOUND")
     void handover_endOfTerm_notTakeBack_throws() {
         EndOfTermDecision decision = endOfTermDecision(member, EndOfTermChoice.RE_CONSIGN, null);
-        when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(decision));
+        when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(decision));
         CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -947,7 +1025,7 @@ class CounterServiceImplTest {
     @DisplayName("handover END_OF_TERM_TAKE_BACK: đã bàn giao trước đó -> COUNTER_RECORD_NOT_FOUND")
     void handover_endOfTerm_alreadyTakenBack_throws() {
         EndOfTermDecision decision = endOfTermDecision(member, EndOfTermChoice.TAKE_BACK, Instant.now().minus(1, ChronoUnit.DAYS));
-        when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(decision));
+        when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(decision));
         CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -960,7 +1038,7 @@ class CounterServiceImplTest {
     void handover_endOfTerm_wrongOwner_throws() {
         Account other = Account.builder().id(UUID.randomUUID()).build();
         EndOfTermDecision decision = endOfTermDecision(other, EndOfTermChoice.TAKE_BACK, null);
-        when(endOfTermDecisionRepository.findById(refId)).thenReturn(Optional.of(decision));
+        when(endOfTermDecisionRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(decision));
         CounterHandoverRequest request = request("END_OF_TERM_TAKE_BACK", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);

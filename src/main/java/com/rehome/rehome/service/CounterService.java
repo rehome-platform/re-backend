@@ -18,5 +18,5 @@ public interface CounterService {
 
     List<MemberLookupItemResponse> lookup(Account moderator, CounterLookupRequest request);
 
-    MemberTasksResponse getTasks(UUID accountId);
+    MemberTasksResponse getTasks(Account moderator, UUID accountId);
 }

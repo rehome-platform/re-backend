@@ -141,6 +141,7 @@ public enum ErrorCode {
     COUNTER_CONTEXT_INVALID(HttpStatus.BAD_REQUEST, "context không hợp lệ."),
     COUNTER_RECORD_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu tương ứng."),
     COUNTER_IDENTITY_NOT_CONFIRMED(HttpStatus.CONFLICT, "Phải xác nhận danh tính Member trước khi bàn giao."),
+    COUNTER_ITEM_NOT_WITHDRAWN(HttpStatus.CONFLICT, "Sản phẩm không ở trạng thái chờ lấy tại kho."),
 
     CONSIGNMENT_RECEIPT_PDF_NOT_READY(HttpStatus.CONFLICT, "Biên nhận chưa được xác nhận nên chưa có PDF."),
     CONSIGNMENT_RECEIPT_PDF_MISSING(HttpStatus.INTERNAL_SERVER_ERROR, "Không tìm thấy file PDF của biên nhận đã xác nhận."),

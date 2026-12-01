@@ -153,13 +153,19 @@ public class CounterServiceImpl implements CounterService {
     }
 
     private void handoverEndOfTermTakeBack(Account moderator, UUID accountId, UUID refId) {
-        EndOfTermDecision decision = endOfTermDecisionRepository.findById(refId)
+        EndOfTermDecision decision = endOfTermDecisionRepository.findByIdForUpdate(refId)
                 .filter(d -> d.getProduct().getMember().getId().equals(accountId))
                 .filter(d -> d.getDecision() == EndOfTermChoice.TAKE_BACK)
                 .filter(d -> d.getTakenBackAt() == null)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
-        requireHandoverWarehouse(moderator, decision.getProduct().getWarehouse());
+        Product lockedProduct = productRepository.findByIdForUpdate(decision.getProduct().getId())
+                .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
+        if (lockedProduct.getStatus() != ProductStatus.WITHDRAWN) {
+            throw new AppException(ErrorCode.COUNTER_ITEM_NOT_WITHDRAWN);
+        }
+        requireHandoverWarehouse(moderator, lockedProduct.getWarehouse());
+        decision.setProduct(lockedProduct);
         decision.setTakenBackAt(Instant.now());
         endOfTermDecisionRepository.save(decision);
 
@@ -299,13 +305,18 @@ public class CounterServiceImpl implements CounterService {
 
     @Override
     @Transactional
-    public MemberTasksResponse getTasks(UUID accountId) {
+    public MemberTasksResponse getTasks(Account moderator, UUID accountId) {
+        if (moderator == null || moderator.getWarehouse() == null || moderator.getWarehouse().getId() == null) {
+            throw new AppException(ErrorCode.MODERATOR_NO_WAREHOUSE);
+        }
+        UUID warehouseId = moderator.getWarehouse().getId();
         if (!memberProfileRepository.existsById(accountId)) {
             throw new AppException(ErrorCode.MEMBER_NOT_FOUND);
         }
 
         var pendingForms = consignmentFormRepository
-                .findByMember_IdAndStatusInOrderByCreatedAtAsc(accountId, OPEN_FORM_STATUSES);
+                .findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
+                        accountId, warehouseId, OPEN_FORM_STATUSES);
         var formIds = pendingForms.stream().map(f -> f.getId()).toList();
         Map<UUID, com.rehome.rehome.entity.marketplace.ConsignmentReceipt> receipts = new HashMap<>();
         Map<UUID, String> productIds = new HashMap<>();
@@ -353,7 +364,8 @@ public class CounterServiceImpl implements CounterService {
                 .toList();
 
         List<MemberTasksResponse.PendingWithdrawalItem> withdrawals = itemWithdrawalRequestRepository
-                .findByMember_IdAndStatusOrderByCreatedAtAsc(accountId, ItemWithdrawalStatus.PENDING_PICKUP)
+                .findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                        accountId, warehouseId, ItemWithdrawalStatus.PENDING_PICKUP)
                 .stream()
                 .map(w -> MemberTasksResponse.PendingWithdrawalItem.builder()
                         .id(w.getId())
@@ -365,7 +377,8 @@ public class CounterServiceImpl implements CounterService {
                 .toList();
 
         List<MemberTasksResponse.PendingEndOfTermItem> endOfTerm =
-                endOfTermDecisionRepository.findPendingTakeBackByMemberId(accountId).stream()
+                endOfTermDecisionRepository.findPendingTakeBackByMemberIdAndWarehouseId(accountId, warehouseId).stream()
+                        .filter(d -> d.getProduct().getStatus() == ProductStatus.WITHDRAWN)
                         .map(d -> MemberTasksResponse.PendingEndOfTermItem.builder()
                                 .id(d.getId())
                                 .productId(d.getProduct().getId())
@@ -375,7 +388,7 @@ public class CounterServiceImpl implements CounterService {
                         .toList();
 
         List<MemberTasksResponse.PendingDegradedItemItem> degradedItems =
-                degradedItemCaseRepository.findPendingPickupByMemberId(accountId).stream()
+                degradedItemCaseRepository.findPendingPickupByMemberIdAndWarehouseId(accountId, warehouseId).stream()
                         .map(c -> MemberTasksResponse.PendingDegradedItemItem.builder()
                                 .id(c.getId())
                                 .productId(c.getProduct().getId())
@@ -385,7 +398,8 @@ public class CounterServiceImpl implements CounterService {
                                 .build())
                         .toList();
 
-        List<MemberTasksResponse.PendingInvalidReturnItem> invalidReturns = buildPendingInvalidReturns(accountId);
+        List<MemberTasksResponse.PendingInvalidReturnItem> invalidReturns =
+                buildPendingInvalidReturns(accountId, warehouseId);
 
         CounterIdentityConfirmation identity = identityConfirmationRepository.findById(accountId).orElse(null);
         boolean identityValid = identity != null && identity.getExpiresAt() != null
@@ -404,9 +418,11 @@ public class CounterServiceImpl implements CounterService {
                 .build();
     }
 
-    private List<MemberTasksResponse.PendingInvalidReturnItem> buildPendingInvalidReturns(UUID accountId) {
+    private List<MemberTasksResponse.PendingInvalidReturnItem> buildPendingInvalidReturns(
+            UUID accountId, UUID warehouseId) {
         List<ReturnRequest> invalidReturns = returnRequestRepository
-                .findRecentInvalidByBuyerId(accountId, Instant.now().minus(7, ChronoUnit.DAYS))
+                .findRecentInvalidByBuyerIdAndWarehouseId(
+                        accountId, warehouseId, Instant.now().minus(7, ChronoUnit.DAYS))
                 .stream()
                 .filter(r -> r.getPickedUpAt() == null && r.getResolvedAt() == null)
                 .filter(r -> r.getShipBackStatus() != ShipBackStatus.PAID

@@ -1463,7 +1463,8 @@ class OrganizationProfileServiceImplTest {
         assertThat(res.getVerifiedBy()).isEqualTo(firstModeratorId.toString());
         assertThat(res.getVerifiedAt()).isEqualTo(originalVerifiedAt);
         verify(organizationProfileRepository, never()).save(any());
-        verifyNoInteractions(queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.ORG_VERIFICATION),
+                eq(orgId.toString()), any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -1532,7 +1533,9 @@ class OrganizationProfileServiceImplTest {
                 .hasFieldOrPropertyWithValue("code", "CHECKLIST_INCOMPLETE");
 
         verify(organizationProfileRepository, never()).save(any());
-        verifyNoInteractions(queueService, notificationService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.ORG_VERIFICATION),
+                eq(orgId.toString()), any());
+        verifyNoInteractions(notificationService);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -1551,7 +1554,9 @@ class OrganizationProfileServiceImplTest {
                 .hasMessage("CHECKLIST_INCOMPLETE: thiếu tệp giấy tờ pháp lý.")
                 .hasFieldOrPropertyWithValue("code", "CHECKLIST_INCOMPLETE");
         verify(organizationProfileRepository, never()).save(any());
-        verifyNoInteractions(queueService, notificationService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.ORG_VERIFICATION),
+                eq(orgId.toString()), any());
+        verifyNoInteractions(notificationService);
     }
 
     @Test
@@ -1581,7 +1586,9 @@ class OrganizationProfileServiceImplTest {
                 .hasMessage("CHECKLIST_INCOMPLETE: thiếu ảnh CCCD mặt trước hoặc mặt sau của người đại diện.")
                 .hasFieldOrPropertyWithValue("code", "CHECKLIST_INCOMPLETE");
         verify(organizationProfileRepository, never()).save(any());
-        verifyNoInteractions(queueService, notificationService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.ORG_VERIFICATION),
+                eq(orgId.toString()), any());
+        verifyNoInteractions(notificationService);
     }
 
     @Test
@@ -1860,7 +1867,8 @@ class OrganizationProfileServiceImplTest {
                 .isEqualTo(ErrorCode.ORGANIZATION_TAX_CODE_TAKEN);
 
         verify(organizationProfileRepository, never()).save(any());
-        verifyNoInteractions(queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.LEGAL_CHANGE),
+                eq(requestId.toString()), any());
     }
 
     @Test
@@ -1912,7 +1920,8 @@ class OrganizationProfileServiceImplTest {
         assertThat(changeRequest.getStatus()).isEqualTo(LegalChangeRequestStatus.PENDING);
         verify(organizationProfileRepository, never()).save(any());
         verify(organizationLegalChangeRequestRepository, never()).save(any());
-        verifyNoInteractions(queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.LEGAL_CHANGE),
+                eq(requestId.toString()), any());
     }
 
     @Test

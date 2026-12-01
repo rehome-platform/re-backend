@@ -22,6 +22,7 @@ import com.rehome.rehome.dto.response.ReConsignCounterOfferResponse;
 import com.rehome.rehome.dto.response.ReConsignTermsResponse;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.EndOfTermChoice;
+import com.rehome.rehome.entity.enums.AccountStatus;
 import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.Role;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
@@ -222,9 +223,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         BigDecimal agreedPrice = request.getAgreedPrice().setScale(2, RoundingMode.HALF_UP);
         BigDecimal floorPriceRatio = systemConfigReader.getDecimal(SystemConfigKeys.FLOOR_PRICE_RATIO,
                 SystemConfigKeys.DEFAULT_FLOOR_PRICE_RATIO);
-        BigDecimal floorPrice = request.getFloorPrice() != null
-                ? request.getFloorPrice().setScale(2, RoundingMode.HALF_UP)
-                : agreedPrice.multiply(floorPriceRatio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal floorPrice = agreedPrice.multiply(floorPriceRatio).setScale(2, RoundingMode.HALF_UP);
         if (floorPrice.signum() <= 0 || floorPrice.compareTo(agreedPrice) > 0) {
             throw new AppException(ErrorCode.INVALID_FLOOR_PRICE);
         }
@@ -345,6 +344,14 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         saveHistory(decision, Role.MEMBER, ReConsignNegotiationAction.COUNTER_OFFER, price, request.getNote());
 
         queueService.enqueue(QueueType.RECONSIGN_COUNTER, decision.getId().toString(), product.getWarehouse());
+        Account assignedModerator = findEligibleCounterModerator(decision.getCounterModerator(), product.getWarehouse());
+        if (assignedModerator == null && decision.getNewReceipt() != null) {
+            assignedModerator = findEligibleCounterModerator(decision.getNewReceipt().getModerator(), product.getWarehouse());
+        }
+        if (assignedModerator != null) {
+            queueService.claimForModeratorIfFree(QueueType.RECONSIGN_COUNTER,
+                    decision.getId().toString(), assignedModerator);
+        }
 
         auditLogger.logWarehouseOp(member, product.getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "RE_CONSIGN_COUNTER_OFFER", "END_OF_TERM_DECISION", decision.getId().toString(),
@@ -414,6 +421,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         if (decision.getReConsignStatus() != ReConsignStatus.COUNTER_OFFERED) {
             throw new AppException(ErrorCode.RE_CONSIGN_NOT_COUNTERED);
         }
+        queueService.requireNotClaimedByOther(QueueType.RECONSIGN_COUNTER, decisionId.toString(), moderator);
 
         ConsignmentReceipt draft = decision.getNewReceipt();
         ReConsignCounterResponseAction action = request.getAction();
@@ -432,9 +440,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             agreedPrice = agreedPrice.setScale(2, RoundingMode.HALF_UP);
             BigDecimal ratio = systemConfigReader.getDecimal(SystemConfigKeys.FLOOR_PRICE_RATIO,
                     SystemConfigKeys.DEFAULT_FLOOR_PRICE_RATIO);
-            BigDecimal floorPrice = request.getFloorPrice() != null
-                    ? request.getFloorPrice().setScale(2, RoundingMode.HALF_UP)
-                    : agreedPrice.multiply(ratio).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal floorPrice = agreedPrice.multiply(ratio).setScale(2, RoundingMode.HALF_UP);
             if (floorPrice.signum() <= 0 || floorPrice.compareTo(agreedPrice) > 0) {
                 throw new AppException(ErrorCode.INVALID_FLOOR_PRICE);
             }
@@ -451,6 +457,9 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         decision.setModeratorResponse(action);
         decision.setModeratorResponseNote(request.getNote());
         decision.setRespondedAt(now);
+        if (action != ReConsignCounterResponseAction.ACCEPT) {
+            decision.setCounterModerator(moderator);
+        }
         decision.setReConsignStatus(ReConsignStatus.PROPOSED);
         decision.setProposalRound(decision.getProposalRound() == null ? 1 : decision.getProposalRound() + 1);
         decision.setProposalDeadline(now.plus(Duration.ofDays(confirmDays)));
@@ -494,6 +503,18 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
                 .price(price)
                 .note(note)
                 .build());
+    }
+
+    private Account findEligibleCounterModerator(Account candidate, Warehouse warehouse) {
+        if (candidate == null || candidate.getId() == null || warehouse == null || warehouse.getId() == null) {
+            return null;
+        }
+        return accountRepository.findWithWarehouseById(candidate.getId())
+                .filter(account -> account.getRole() == Role.MODERATOR
+                        && account.getStatus() == AccountStatus.ACTIVE
+                        && account.getWarehouse() != null
+                        && warehouse.getId().equals(account.getWarehouse().getId()))
+                .orElse(null);
     }
 
     private void populateNegotiationInfo(PendingReConsignResponse row, EndOfTermDecision decision,

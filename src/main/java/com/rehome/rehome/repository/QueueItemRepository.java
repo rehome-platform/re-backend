@@ -56,4 +56,12 @@ public interface QueueItemRepository extends JpaRepository<QueueItem, String> {
     @Query("update QueueItem q set q.claimedBy = :moderator, q.claimedAt = :now "
             + "where q.id = :id and q.claimedBy is null")
     int claimIfFree(@Param("id") String id, @Param("moderator") Account moderator, @Param("now") Instant now);
+
+    List<QueueItem> findByClaimedAtBeforeAndClaimedByIsNotNull(Instant cutoff);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update QueueItem q set q.claimedBy = null, q.claimedAt = null "
+            + "where q.id = :id and q.claimedBy = :moderator and q.claimedAt = :claimedAt")
+    int releaseIfUnchanged(@Param("id") String id, @Param("moderator") Account moderator,
+                           @Param("claimedAt") Instant claimedAt);
 }

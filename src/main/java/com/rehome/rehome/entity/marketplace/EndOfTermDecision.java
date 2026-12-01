@@ -3,6 +3,7 @@ package com.rehome.rehome.entity.marketplace;
 import com.rehome.rehome.entity.enums.EndOfTermChoice;
 import com.rehome.rehome.entity.enums.ReConsignCounterResponseAction;
 import com.rehome.rehome.entity.enums.ReConsignStatus;
+import com.rehome.rehome.entity.auth.Account;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -73,6 +74,10 @@ public class EndOfTermDecision {
     @Enumerated(EnumType.STRING)
     @Column(name = "moderator_response", nullable = true)
     private ReConsignCounterResponseAction moderatorResponse;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "counter_moderator_id")
+    private Account counterModerator;
 
     @Column(name = "moderator_response_note", columnDefinition = "text")
     private String moderatorResponseNote;

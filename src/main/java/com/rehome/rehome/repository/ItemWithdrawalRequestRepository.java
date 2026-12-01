@@ -18,6 +18,9 @@ public interface ItemWithdrawalRequestRepository extends JpaRepository<ItemWithd
     List<ItemWithdrawalRequest> findByMember_IdAndStatusOrderByCreatedAtAsc(
             UUID memberId, ItemWithdrawalStatus status);
 
+    List<ItemWithdrawalRequest> findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+            UUID memberId, UUID warehouseId, ItemWithdrawalStatus status);
+
     boolean existsByProduct_IdAndStatusIn(String productId, Collection<ItemWithdrawalStatus> statuses);
 
     Optional<ItemWithdrawalRequest> findFirstByProduct_IdAndStatusIn(

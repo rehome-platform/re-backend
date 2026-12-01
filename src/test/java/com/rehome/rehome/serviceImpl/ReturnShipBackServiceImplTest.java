@@ -188,7 +188,9 @@ class ReturnShipBackServiceImplTest {
         assertThat(returnRequest.getShipBackStatus()).isEqualTo(status);
         assertThat(returnRequest.getShipBackTrackingCode()).isNull();
         verify(returnRequestRepository, never()).save(any());
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService, walletRepository,
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, walletRepository,
                 walletTransactionRepository, platformFundRepository, businessNotifications, auditLogger);
     }
 
@@ -197,7 +199,9 @@ class ReturnShipBackServiceImplTest {
         returnRequest.setShipBackVnpTxnRef("RSB-pending");
         assertThatThrownBy(() -> service.ship(moderator, rrId))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService, walletRepository);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, walletRepository);
     }
 
     @Test
@@ -205,7 +209,9 @@ class ReturnShipBackServiceImplTest {
         returnRequest.setShipBackStatus(null);
         assertThatThrownBy(() -> service.ship(moderator, rrId))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(ghnApi);
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -239,7 +245,9 @@ class ReturnShipBackServiceImplTest {
         returnRequest.setShipBackTrackingCode("LEGACY");
         assertThatThrownBy(() -> service.ship(moderator, rrId))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_SHIP_BACK_NOT_PAID");
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, returnRequestService, queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(ghnApi, returnRequestService);
     }
 
     @Test
@@ -254,7 +262,9 @@ class ReturnShipBackServiceImplTest {
         assertThat(returnRequest.getShipBackTrackingCode()).isNull();
         assertThat(returnRequest.getShipBackPaidAt()).isEqualTo(paidAt);
         verify(returnRequestRepository, never()).save(any());
-        org.mockito.Mockito.verifyNoInteractions(queueService, walletRepository, walletTransactionRepository, platformFundRepository);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(walletRepository, walletTransactionRepository, platformFundRepository);
     }
 
     @Test
@@ -271,7 +281,9 @@ class ReturnShipBackServiceImplTest {
         returnRequest.setInvalidReturnChoice(InvalidReturnChoice.WAREHOUSE_PICKUP);
         assertThatThrownBy(() -> service.ship(moderator, rrId))
                 .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_RESHIPMENT_NOT_ALLOWED");
-        org.mockito.Mockito.verifyNoInteractions(ghnApi, queueService);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN_SHIP_BACK),
+                eq(rrId.toString()), eq(moderator));
+        org.mockito.Mockito.verifyNoInteractions(ghnApi);
     }
 
     private void stubShipment() {

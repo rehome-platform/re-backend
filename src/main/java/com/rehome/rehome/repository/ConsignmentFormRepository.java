@@ -32,6 +32,9 @@ public interface ConsignmentFormRepository extends JpaRepository<ConsignmentForm
     List<ConsignmentForm> findByMember_IdAndStatusInOrderByCreatedAtAsc(
             UUID memberId, Collection<ConsignmentFormStatus> statuses);
 
+    List<ConsignmentForm> findByMember_IdAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
+            UUID memberId, UUID warehouseId, Collection<ConsignmentFormStatus> statuses);
+
     List<ConsignmentForm> findByMember_IdInAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
             Collection<UUID> memberIds, UUID warehouseId, Collection<ConsignmentFormStatus> statuses);
 

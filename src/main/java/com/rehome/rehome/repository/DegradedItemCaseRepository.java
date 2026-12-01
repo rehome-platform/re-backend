@@ -60,6 +60,13 @@ public interface DegradedItemCaseRepository extends JpaRepository<DegradedItemCa
             + "and c.pickedUpAt is null and c.itemDonated = false order by c.decidedAt asc")
     List<DegradedItemCase> findPendingPickupByMemberId(@Param("memberId") UUID memberId);
 
+    @Query("select c from DegradedItemCase c join fetch c.product p "
+            + "where p.member.id = :memberId and p.warehouse.id = :warehouseId "
+            + "and c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
+            + "and c.pickedUpAt is null and c.itemDonated = false order by c.decidedAt asc")
+    List<DegradedItemCase> findPendingPickupByMemberIdAndWarehouseId(
+            @Param("memberId") UUID memberId, @Param("warehouseId") UUID warehouseId);
+
     Optional<DegradedItemCase> findFirstByProduct_IdOrderByCreatedAtDesc(String productId);
 
     boolean existsByProduct_IdAndChoiceIsNull(String productId);

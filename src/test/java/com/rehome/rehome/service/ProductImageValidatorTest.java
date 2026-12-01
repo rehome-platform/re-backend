@@ -38,13 +38,17 @@ class ProductImageValidatorTest {
 
     @Test void missingVerdictBlocksUpload() {
         when(gemini.classify(image, "image/jpeg")).thenReturn(null);
-        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
+        assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
     }
 
     @Test void providerUnavailableBlocksUpload() {
         when(gemini.classify(image, "image/jpeg"))
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
-        assertThat(validator.validate(image, "image/jpeg")).isEqualTo(ImageKind.UNCERTAIN);
+        assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
     }
 
     @Test void fileSizeAndOtherApplicationErrorsAreNotIgnored() {

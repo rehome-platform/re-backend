@@ -602,7 +602,7 @@ class CounterServiceImplTest {
     @DisplayName("getTasks: map đúng dữ liệu của cả 5 nhóm việc")
     void getTasks_mapsAllGroups() {
         Instant now = Instant.parse("2026-10-13T08:00:00Z");
-        Product product = Product.builder().id("Q7-AK-000845").name("Ao khoac denim").member(member)
+        Product product = Product.builder().id("Q7-AK-000845").name("\u00C1o kho\u00E1c denim").member(member)
                 .status(ProductStatus.WITHDRAWN).build();
 
         ConsignmentForm form = ConsignmentForm.builder()
@@ -668,7 +668,7 @@ class CounterServiceImplTest {
         MemberTasksResponse.PendingWithdrawalItem w = result.getPendingWithdrawals().get(0);
         assertThat(w.getId()).isEqualTo(withdrawal.getId());
         assertThat(w.getProductId()).isEqualTo("Q7-AK-000845");
-        assertThat(w.getProductName()).isEqualTo("Áo khoác denim");
+        assertThat(w.getProductName()).isEqualTo("\u00C1o kho\u00E1c denim");
         assertThat(w.getFeeCharged()).isEqualByComparingTo("30000");
         assertThat(w.getPickupDeadline()).isEqualTo(now.plusSeconds(3600));
 
@@ -676,14 +676,14 @@ class CounterServiceImplTest {
         MemberTasksResponse.PendingEndOfTermItem e = result.getPendingEndOfTerm().get(0);
         assertThat(e.getId()).isEqualTo(decision.getId());
         assertThat(e.getProductId()).isEqualTo("Q7-AK-000845");
-        assertThat(e.getProductName()).isEqualTo("Áo khoác denim");
+        assertThat(e.getProductName()).isEqualTo("\u00C1o kho\u00E1c denim");
         assertThat(e.getDeadline()).isEqualTo(now.plusSeconds(7200));
 
         assertThat(result.getPendingDegradedItems()).hasSize(1);
         MemberTasksResponse.PendingDegradedItemItem d = result.getPendingDegradedItems().get(0);
         assertThat(d.getId()).isEqualTo(degradedCase.getId());
         assertThat(d.getProductId()).isEqualTo("Q7-AK-000845");
-        assertThat(d.getProductName()).isEqualTo("Áo khoác denim");
+        assertThat(d.getProductName()).isEqualTo("\u00C1o kho\u00E1c denim");
         assertThat(d.getPaidAmount()).isEqualByComparingTo("60000");
         assertThat(d.getDecidedAt()).isEqualTo(now.plusSeconds(1800));
 
@@ -691,7 +691,7 @@ class CounterServiceImplTest {
         MemberTasksResponse.PendingInvalidReturnItem r = result.getPendingInvalidReturns().get(0);
         assertThat(r.getId()).isEqualTo(invalidReturn.getId());
         assertThat(r.getProductId()).isEqualTo("Q7-AK-000845");
-        assertThat(r.getProductName()).isEqualTo("Áo khoác denim");
+        assertThat(r.getProductName()).isEqualTo("\u00C1o kho\u00E1c denim");
         assertThat(r.getPickupDeadline()).isEqualTo(now.plusSeconds(600));
         assertThat(r.getCreatedAt()).isEqualTo(now);
     }

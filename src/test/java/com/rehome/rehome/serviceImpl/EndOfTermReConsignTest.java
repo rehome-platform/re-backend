@@ -167,6 +167,22 @@ class EndOfTermReConsignTest {
     }
 
     @Test
+    void counterOffer_claimsTaskForActiveReceiptModeratorAtSameWarehouse() {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.getNewReceipt().setModerator(moderatorKhoA);
+        when(accountRepository.findWithWarehouseById(moderatorKhoA.getId()))
+                .thenReturn(Optional.of(moderatorKhoA));
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("350000"));
+        req.setNote("Xin xem l?i gi�");
+
+        service.counterOffer(member, d.getId(), req);
+
+        verify(queueService).claimForModeratorIfFree(QueueType.RECONSIGN_COUNTER,
+                d.getId().toString(), moderatorKhoA);
+    }
+
+    @Test
     void counterOffer_afterModeratorAcceptsMemberOffer_isRejectedEvenWhenRoundsRemain() {
         EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
         d.setModeratorResponse(ReConsignCounterResponseAction.ACCEPT);
@@ -335,6 +351,23 @@ class EndOfTermReConsignTest {
 
         assertEquals(0, new BigDecimal("320000").compareTo(d.getNewReceipt().getAgreedPrice()));
         assertEquals(0, new BigDecimal("160000").compareTo(d.getNewReceipt().getFloorPrice()));
+        assertSame(moderatorKhoA, d.getCounterModerator());
+    }
+
+    @Test
+    void counterResponse_updatesSeparateNegotiationAssigneeWithoutChangingReceiptCreator() {
+        EndOfTermDecision d = counterOfferedDecision();
+        d.getNewReceipt().setModerator(moderatorKhoA);
+        Account secondModerator = Account.builder().id(UUID.randomUUID()).role(Role.MODERATOR)
+                .warehouse(khoA).build();
+        ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
+        req.setAction(ReConsignCounterResponseAction.REPROPOSE);
+        req.setAgreedPrice(new BigDecimal("320000"));
+
+        service.counterResponse(secondModerator, d.getId(), req);
+
+        assertSame(secondModerator, d.getCounterModerator());
+        assertSame(moderatorKhoA, d.getNewReceipt().getModerator());
     }
 
     @Test

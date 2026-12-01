@@ -340,6 +340,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         ConsignmentForm form = consignmentFormRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, form);
+        queueService.requireNotClaimedByOther(QueueType.FORM_REVIEW, form.getId().toString(), moderator);
 
         if (form.getStatus() != ConsignmentFormStatus.PENDING) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_PENDING);
@@ -363,6 +364,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         ConsignmentForm form = consignmentFormRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, form);
+        queueService.requireNotClaimedByOther(QueueType.INSPECTION, form.getId().toString(), moderator);
 
         if (form.getStatus() != ConsignmentFormStatus.APPROVED) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_APPROVED);
@@ -380,6 +382,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         ConsignmentForm form = consignmentFormRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, form);
+        queueService.requireNotClaimedByOther(QueueType.FORM_REVIEW, form.getId().toString(), moderator);
 
         if (form.getStatus() != ConsignmentFormStatus.PENDING) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_PENDING);
@@ -402,6 +405,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         ConsignmentForm form = consignmentFormRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, form);
+        queueService.requireNotClaimedByOther(QueueType.INSPECTION, form.getId().toString(), moderator);
 
         if (form.getStatus() != ConsignmentFormStatus.INSPECTING) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_INSPECTING);

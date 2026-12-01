@@ -362,6 +362,8 @@ public class ConsignmentReceiptServiceImpl implements ConsignmentReceiptService 
                 || !form.getWarehouse().getId().equals(moderator.getWarehouse().getId())) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_FORBIDDEN);
         }
+        queueService.requireNotClaimedByOther(com.rehome.rehome.entity.enums.QueueType.INSPECTION,
+                formId.toString(), moderator);
 
         BigDecimal agreedPrice = request.getAgreedPrice().setScale(2, RoundingMode.HALF_UP);
         int termDays = request.getTermLengthDays() != null

@@ -51,6 +51,7 @@ public class ConsignmentInspectionServiceImpl implements ConsignmentInspectionSe
         validateComplete(req);
         Warehouse warehouse = requireWarehouse(moderator);
         ConsignmentForm form = loadFormInWarehouse(formId, warehouse);
+        queueService.requireNotClaimedByOther(QueueType.INSPECTION, formId.toString(), moderator);
 
         if (form.getStatus() != ConsignmentFormStatus.INSPECTING) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_INSPECTING);

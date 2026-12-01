@@ -446,6 +446,30 @@ public class QueueServiceImpl implements QueueService {
         logPackingTask(moderator, warehouse, item, "RELEASE_TASK");
     }
 
+    @Override
+    @Transactional
+    public void requireNotClaimedByOther(QueueType type, String refId, Account moderator) {
+        queueItemRepository.findByTypeAndRefIdForUpdate(type, refId).ifPresent(item -> {
+            Account claimedBy = item.getClaimedBy();
+            if (claimedBy != null && (moderator == null || !claimedBy.getId().equals(moderator.getId()))) {
+                throw new AppException(ErrorCode.QUEUE_ITEM_ALREADY_CLAIMED);
+            }
+        });
+    }
+
+    @Override
+    @Transactional
+    public boolean claimForModeratorIfFree(QueueType type, String refId, Account moderator) {
+        QueueItem item = queueItemRepository.findByTypeAndRefIdForUpdate(type, refId).orElse(null);
+        if (item == null || item.getClaimedBy() != null) {
+            return false;
+        }
+        item.setClaimedBy(moderator);
+        item.setClaimedAt(Instant.now());
+        queueItemRepository.save(item);
+        return true;
+    }
+
     private void logPackingTask(Account moderator, Warehouse warehouse, QueueItem item, String action) {
         if (item.getType() != QueueType.PACKING || warehouse == null) {
             return;

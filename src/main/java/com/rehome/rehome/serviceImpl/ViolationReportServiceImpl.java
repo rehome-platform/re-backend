@@ -343,11 +343,14 @@ public class ViolationReportServiceImpl implements ViolationReportService {
             throw new AppException(ErrorCode.VIOLATION_REPORT_ALREADY_HANDLED);
         }
 
+        List<ViolationReport> closed = violationReportRepository.findByTargetTypeAndTargetIdAndStatusOrderByCreatedAtAsc(
+                report.getTargetType(), report.getTargetId(), ViolationReportStatus.PENDING);
+        closed.forEach(item -> queueService.requireNotClaimedByOther(
+                QueueType.VIOLATION_REPORT, item.getId().toString(), moderator));
+
         UUID organizationId = executeAction(action, report);
 
         Instant now = Instant.now();
-        List<ViolationReport> closed = violationReportRepository.findByTargetTypeAndTargetIdAndStatusOrderByCreatedAtAsc(
-                report.getTargetType(), report.getTargetId(), ViolationReportStatus.PENDING);
         for (ViolationReport r : closed) {
             r.setStatus(ViolationReportStatus.RESOLVED);
             r.setResolvedBy(moderator);
@@ -382,9 +385,12 @@ public class ViolationReportServiceImpl implements ViolationReportService {
             throw new AppException(ErrorCode.VIOLATION_REPORT_ALREADY_HANDLED);
         }
 
-        Instant now = Instant.now();
         List<ViolationReport> closed = violationReportRepository.findByTargetTypeAndTargetIdAndStatusOrderByCreatedAtAsc(
                 report.getTargetType(), report.getTargetId(), ViolationReportStatus.PENDING);
+        closed.forEach(item -> queueService.requireNotClaimedByOther(
+                QueueType.VIOLATION_REPORT, item.getId().toString(), moderator));
+
+        Instant now = Instant.now();
         for (ViolationReport r : closed) {
             r.setStatus(ViolationReportStatus.DISMISSED);
             r.setResolvedBy(moderator);

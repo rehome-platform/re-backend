@@ -158,6 +158,7 @@ public class ItemWithdrawalRequestServiceImpl implements ItemWithdrawalRequestSe
         ItemWithdrawalRequest withdrawal = itemWithdrawalRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.ITEM_WITHDRAWAL_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, withdrawal);
+        queueService.requireNotClaimedByOther(QueueType.WITHDRAWAL, withdrawal.getId().toString(), moderator);
 
         if (withdrawal.getStatus() != ItemWithdrawalStatus.PENDING_APPROVAL) {
             throw new AppException(ErrorCode.ITEM_WITHDRAWAL_NOT_PENDING_APPROVAL);
@@ -191,6 +192,7 @@ public class ItemWithdrawalRequestServiceImpl implements ItemWithdrawalRequestSe
         ItemWithdrawalRequest withdrawal = itemWithdrawalRequestRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.ITEM_WITHDRAWAL_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, withdrawal);
+        queueService.requireNotClaimedByOther(QueueType.WITHDRAWAL, withdrawal.getId().toString(), moderator);
 
         if (withdrawal.getStatus() != ItemWithdrawalStatus.PENDING_APPROVAL) {
             throw new AppException(ErrorCode.ITEM_WITHDRAWAL_NOT_PENDING_APPROVAL);

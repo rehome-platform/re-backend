@@ -88,4 +88,12 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, UU
             + "and r.status = com.rehome.rehome.entity.enums.ReturnRequestStatus.INVALID "
             + "and r.createdAt >= :since order by r.createdAt desc")
     List<ReturnRequest> findRecentInvalidByBuyerId(@Param("memberId") UUID memberId, @Param("since") Instant since);
+
+    @Query("select r from ReturnRequest r join fetch r.order o "
+            + "where o.buyer.id = :memberId and o.warehouse.id = :warehouseId "
+            + "and r.status = com.rehome.rehome.entity.enums.ReturnRequestStatus.INVALID "
+            + "and r.createdAt >= :since order by r.createdAt desc")
+    List<ReturnRequest> findRecentInvalidByBuyerIdAndWarehouseId(
+            @Param("memberId") UUID memberId, @Param("warehouseId") UUID warehouseId,
+            @Param("since") Instant since);
 }

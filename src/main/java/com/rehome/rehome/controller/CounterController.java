@@ -52,7 +52,9 @@ public class CounterController {
     }
 
     @GetMapping("/members/{accountId}/tasks")
-    public ApiResponse<MemberTasksResponse> tasks(@PathVariable UUID accountId) {
-        return ApiResponse.success(counterService.getTasks(accountId));
+    @PreAuthorize("hasRole('MODERATOR')")
+    public ApiResponse<MemberTasksResponse> tasks(
+            @AuthenticationPrincipal Account moderator, @PathVariable UUID accountId) {
+        return ApiResponse.success(counterService.getTasks(moderator, accountId));
     }
 }

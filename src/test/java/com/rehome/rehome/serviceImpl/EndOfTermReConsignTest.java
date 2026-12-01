@@ -167,6 +167,58 @@ class EndOfTermReConsignTest {
     }
 
     @Test
+    void counterOffer_claimsTaskForActiveReceiptModeratorAtSameWarehouse() {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.getNewReceipt().setModerator(moderatorKhoA);
+        when(accountRepository.findWithWarehouseById(moderatorKhoA.getId()))
+                .thenReturn(Optional.of(moderatorKhoA));
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("350000"));
+        req.setNote("Xin xem l?i gi�");
+
+        service.counterOffer(member, d.getId(), req);
+
+        verify(queueService).claimForModeratorIfFree(QueueType.RECONSIGN_COUNTER,
+                d.getId().toString(), moderatorKhoA);
+    }
+
+    @Test
+    void counterOffer_afterModeratorAcceptsMemberOffer_isRejectedEvenWhenRoundsRemain() {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.setModeratorResponse(ReConsignCounterResponseAction.ACCEPT);
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("360000"));
+
+        AppException ex = assertThrows(AppException.class, () -> service.counterOffer(member, d.getId(), req));
+
+        assertEquals(ErrorCode.RE_CONSIGN_COUNTER_LIMIT, ex.getErrorCode());
+        assertEquals(0, d.getCounterRoundsUsed());
+        verify(decisionRepository, never()).save(d);
+    }
+
+    @Test
+    void counterOffer_afterModeratorReproposes_isAllowedWhileRoundsRemain() {
+        assertMemberCanCounterAfter(ReConsignCounterResponseAction.REPROPOSE);
+    }
+
+    @Test
+    void counterOffer_afterModeratorKeepsPrice_isAllowedWhileRoundsRemain() {
+        assertMemberCanCounterAfter(ReConsignCounterResponseAction.KEEP);
+    }
+
+    private void assertMemberCanCounterAfter(ReConsignCounterResponseAction moderatorAction) {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.setModeratorResponse(moderatorAction);
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("360000"));
+
+        service.counterOffer(member, d.getId(), req);
+
+        assertEquals(ReConsignStatus.COUNTER_OFFERED, d.getReConsignStatus());
+        assertEquals(1, d.getCounterRoundsUsed());
+    }
+
+    @Test
     void counterOffer_khongPhaiChuSoHuu_biTuChoi() {
         EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
         Account other = Account.builder().id(UUID.randomUUID()).role(Role.MEMBER).build();
@@ -274,10 +326,12 @@ class EndOfTermReConsignTest {
         EndOfTermDecision d = counterOfferedDecision();
         ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
         req.setAction(ReConsignCounterResponseAction.ACCEPT);
+        req.setFloorPrice(new BigDecimal("50000"));
 
         ReConsignTermsResponse res = service.counterResponse(moderatorKhoA, d.getId(), req);
 
         assertEquals(0, new BigDecimal("350000").compareTo(d.getNewReceipt().getAgreedPrice()));
+        assertEquals(0, new BigDecimal("175000").compareTo(d.getNewReceipt().getFloorPrice()));
         assertEquals(ReConsignStatus.PROPOSED, d.getReConsignStatus());
         assertEquals(2, d.getProposalRound());
         assertEquals(ReConsignCounterResponseAction.ACCEPT, d.getModeratorResponse());
@@ -291,10 +345,29 @@ class EndOfTermReConsignTest {
         ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
         req.setAction(ReConsignCounterResponseAction.REPROPOSE);
         req.setAgreedPrice(new BigDecimal("320000"));
+        req.setFloorPrice(new BigDecimal("50000"));
 
         service.counterResponse(moderatorKhoA, d.getId(), req);
 
         assertEquals(0, new BigDecimal("320000").compareTo(d.getNewReceipt().getAgreedPrice()));
+        assertEquals(0, new BigDecimal("160000").compareTo(d.getNewReceipt().getFloorPrice()));
+        assertSame(moderatorKhoA, d.getCounterModerator());
+    }
+
+    @Test
+    void counterResponse_updatesSeparateNegotiationAssigneeWithoutChangingReceiptCreator() {
+        EndOfTermDecision d = counterOfferedDecision();
+        d.getNewReceipt().setModerator(moderatorKhoA);
+        Account secondModerator = Account.builder().id(UUID.randomUUID()).role(Role.MODERATOR)
+                .warehouse(khoA).build();
+        ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
+        req.setAction(ReConsignCounterResponseAction.REPROPOSE);
+        req.setAgreedPrice(new BigDecimal("320000"));
+
+        service.counterResponse(secondModerator, d.getId(), req);
+
+        assertSame(secondModerator, d.getCounterModerator());
+        assertSame(moderatorKhoA, d.getNewReceipt().getModerator());
     }
 
     @Test
@@ -391,17 +464,17 @@ class EndOfTermReConsignTest {
     }
 
     @Test
-    void moderatorChotGia_duocDatGiaSanVaThoiHanRieng() {
+    void moderatorChotGia_luonTinhGiaSanTheoTyLeVaVanDatDuocThoiHanRieng() {
         EndOfTermDecision d = decision(EndOfTermChoice.RE_CONSIGN, Instant.now().plus(10, ChronoUnit.DAYS));
-        ReConsignTermsRequest req = terms("300000");
-        req.setFloorPrice(new BigDecimal("200000"));
+        ReConsignTermsRequest req = terms("200000");
+        req.setFloorPrice(new BigDecimal("50000"));
         req.setTermLengthDays(45);
 
         service.setReConsignTerms(moderatorKhoA, d.getId(), req);
 
         ArgumentCaptor<ConsignmentReceipt> captor = ArgumentCaptor.forClass(ConsignmentReceipt.class);
         verify(consignmentReceiptRepository).save(captor.capture());
-        assertEquals(0, new BigDecimal("200000").compareTo(captor.getValue().getFloorPrice()));
+        assertEquals(0, new BigDecimal("100000").compareTo(captor.getValue().getFloorPrice()));
         assertEquals(45, captor.getValue().getTermLengthDays());
     }
 
@@ -455,14 +528,16 @@ class EndOfTermReConsignTest {
     }
 
     @Test
-    void giaSanLonHonGiaThoaThuan_biTuChoi() {
+    void giaSanGuiLenLonHonGiaThoaThuan_vanBiBoQua() {
         EndOfTermDecision d = decision(EndOfTermChoice.RE_CONSIGN, Instant.now().plus(10, ChronoUnit.DAYS));
         ReConsignTermsRequest req = terms("300000");
         req.setFloorPrice(new BigDecimal("350000"));
 
-        AppException ex = assertThrows(AppException.class,
-                () -> service.setReConsignTerms(moderatorKhoA, d.getId(), req));
-        assertEquals(ErrorCode.INVALID_FLOOR_PRICE, ex.getErrorCode());
+        service.setReConsignTerms(moderatorKhoA, d.getId(), req);
+
+        ArgumentCaptor<ConsignmentReceipt> captor = ArgumentCaptor.forClass(ConsignmentReceipt.class);
+        verify(consignmentReceiptRepository).save(captor.capture());
+        assertEquals(0, new BigDecimal("150000").compareTo(captor.getValue().getFloorPrice()));
     }
 
     // ---------------------------------------------------------------- danh sách chờ chốt giá
@@ -479,5 +554,36 @@ class EndOfTermReConsignTest {
         assertEquals("Q7-AK-000845", list.get(0).getProductId());
         assertEquals(0, new BigDecimal("450000").compareTo(list.get(0).getPreviousAgreedPrice()));
         verify(decisionRepository).findPendingPricingByWarehouse(khoA.getId());
+    }
+
+    @Test
+    void danhSachChoThuongLuong_coSoLuotHanVaLichSu() {
+        Instant proposalDeadline = Instant.now().plus(3, ChronoUnit.DAYS);
+        ConsignmentReceipt draft = ConsignmentReceipt.builder().id(UUID.randomUUID())
+                .agreedPrice(new BigDecimal("300000")).build();
+        EndOfTermDecision d = EndOfTermDecision.builder().id(UUID.randomUUID()).product(product)
+                .decision(EndOfTermChoice.RE_CONSIGN).newReceipt(draft)
+                .reConsignStatus(ReConsignStatus.COUNTER_OFFERED).counterRoundsUsed(1)
+                .proposalDeadline(proposalDeadline).build();
+        var history = com.rehome.rehome.entity.marketplace.ReConsignNegotiationHistory.builder()
+                .decision(d).actor(Role.MEMBER)
+                .action(com.rehome.rehome.entity.enums.ReConsignNegotiationAction.COUNTER_OFFER)
+                .price(new BigDecimal("320000")).note("Xin xem xet lai")
+                .createdAt(Instant.now()).build();
+        when(decisionRepository.findCounterOfferedByWarehouse(khoA.getId())).thenReturn(List.of(d));
+        when(negotiationHistoryRepository.findByDecision_IdOrderByCreatedAtAsc(d.getId()))
+                .thenReturn(List.of(history));
+
+        List<PendingReConsignResponse> rows = service.listPendingPricing(moderatorKhoA);
+
+        PendingReConsignResponse row = rows.get(0);
+        assertEquals(1, row.getCounterRoundsUsed());
+        assertEquals(2, row.getMaxCounterRounds());
+        assertEquals(proposalDeadline, row.getProposalDeadline());
+        assertEquals(draft.getId(), row.getNewReceiptId());
+        assertEquals(1, row.getNegotiationHistory().size());
+        assertEquals(Role.MEMBER, row.getNegotiationHistory().get(0).actor());
+        assertEquals(com.rehome.rehome.entity.enums.ReConsignNegotiationAction.COUNTER_OFFER,
+                row.getNegotiationHistory().get(0).action());
     }
 }

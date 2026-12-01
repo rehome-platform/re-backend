@@ -457,6 +457,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         }
         OrganizationProfile profile = organizationProfileRepository.findById(organizationId)
                 .orElseThrow(() -> new IllegalArgumentException(ORGANIZATION_NOT_FOUND));
+        queueService.requireNotClaimedByOther(QueueType.ORG_VERIFICATION, organizationId.toString(), moderator);
 
         if (profile.getVerificationStatus() == VerificationStatus.VERIFIED) {
             return toVerifyResponse(profile);
@@ -496,6 +497,7 @@ public class OrganizationServiceImpl implements OrganizationService {
 
         OrganizationProfile profile = organizationProfileRepository.findById(organizationId)
                 .orElseThrow(() -> new IllegalArgumentException(ORGANIZATION_NOT_FOUND));
+        queueService.requireNotClaimedByOther(QueueType.ORG_VERIFICATION, organizationId.toString(), moderator);
 
         applyDocumentDecisions(profile, request.getDocuments());
 
@@ -550,6 +552,7 @@ public class OrganizationServiceImpl implements OrganizationService {
     @Transactional
     public LegalChangeRequestResponse approveLegalChange(Account moderator, UUID requestId) {
         OrganizationLegalChangeRequest changeRequest = requirePendingRequest(requestId);
+        queueService.requireNotClaimedByOther(QueueType.LEGAL_CHANGE, requestId.toString(), moderator);
         OrganizationProfile profile = changeRequest.getOrganization();
 
         boolean imagesReplaced = organizationLegalChangeMapper.apply(
@@ -597,6 +600,7 @@ public class OrganizationServiceImpl implements OrganizationService {
         }
 
         OrganizationLegalChangeRequest changeRequest = requirePendingRequest(requestId);
+        queueService.requireNotClaimedByOther(QueueType.LEGAL_CHANGE, requestId.toString(), moderator);
 
         changeRequest.setStatus(LegalChangeRequestStatus.REJECTED);
         changeRequest.setRejectReason(request.getReason());

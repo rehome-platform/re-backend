@@ -171,6 +171,62 @@ class QueueServiceImplTest {
         responses = mockStatic(QueueItemResponse.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
+    void ownershipGuardAllowsUnclaimedTask(QueueType type) {
+        String refId = UUID.randomUUID().toString();
+        QueueItem item = mock(QueueItem.class);
+        when(item.getClaimedBy()).thenReturn(null);
+        when(queueItemRepository.findByTypeAndRefIdForUpdate(type, refId)).thenReturn(Optional.of(item));
+
+        service.requireNotClaimedByOther(type, refId, moderator);
+
+        verify(queueItemRepository).findByTypeAndRefIdForUpdate(type, refId);
+        verify(item, never()).setClaimedBy(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
+    void ownershipGuardAllowsMissingQueueEntryForLegacyTasks(QueueType type) {
+        String refId = UUID.randomUUID().toString();
+        when(queueItemRepository.findByTypeAndRefIdForUpdate(type, refId)).thenReturn(Optional.empty());
+
+        service.requireNotClaimedByOther(type, refId, moderator);
+
+        verify(queueItemRepository).findByTypeAndRefIdForUpdate(type, refId);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
+    void ownershipGuardRejectsOtherClaimantWithoutChangingTask(QueueType type) {
+        String refId = UUID.randomUUID().toString();
+        Account otherModerator = mock(Account.class);
+        when(otherModerator.getId()).thenReturn(UUID.randomUUID());
+        QueueItem item = mock(QueueItem.class);
+        when(item.getClaimedBy()).thenReturn(otherModerator);
+        when(queueItemRepository.findByTypeAndRefIdForUpdate(type, refId)).thenReturn(Optional.of(item));
+
+        assertAppError(() -> service.requireNotClaimedByOther(type, refId, moderator),
+                ErrorCode.QUEUE_ITEM_ALREADY_CLAIMED);
+
+        verify(item, never()).setClaimedBy(any());
+        verify(item, never()).setClaimedAt(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
+    void ownershipGuardAllowsCurrentClaimant(QueueType type) {
+        String refId = UUID.randomUUID().toString();
+        QueueItem item = mock(QueueItem.class);
+        when(item.getClaimedBy()).thenReturn(moderator);
+        when(queueItemRepository.findByTypeAndRefIdForUpdate(type, refId)).thenReturn(Optional.of(item));
+
+        service.requireNotClaimedByOther(type, refId, moderator);
+
+        verify(item, never()).setClaimedBy(any());
+        verify(item, never()).setClaimedAt(any());
+    }
+
     @AfterEach
     void tearDown() {
         responses.close();

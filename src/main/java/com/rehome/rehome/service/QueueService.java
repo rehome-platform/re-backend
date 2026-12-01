@@ -18,6 +18,10 @@ public interface QueueService {
 
     void release(String id, Account moderator);
 
+    void requireNotClaimedByOther(QueueType type, String refId, Account moderator);
+
+    boolean claimForModeratorIfFree(QueueType type, String refId, Account moderator);
+
     QueueItem enqueue(QueueType type, String refId, Warehouse warehouse);
 
     void dequeue(QueueType type, String refId);

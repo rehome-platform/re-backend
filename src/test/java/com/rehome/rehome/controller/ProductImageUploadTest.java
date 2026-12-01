@@ -66,29 +66,29 @@ class ProductImageUploadTest {
     }
 
     @Test
-    void batchProviderFailureAllowsBothImagesToBeStored() throws Exception {
+    void batchProviderFailureBlocksTheUnclassifiedImage() throws Exception {
         when(gemini.classify(any(), anyString())).thenReturn(ImageKind.TOP)
                 .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
-        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/image.jpg");
 
         mvc.perform(multipart("/uploads/batch").file(image("files", "first.jpg"))
                         .file(image("files", "second.jpg")).param("folder", "PRODUCTS"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.isSuccess").value(true))
-                .andExpect(jsonPath("$.result.length()").value(2));
-        verify(storage, times(2)).store(anyString(), any(), eq("image/jpeg"));
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"));
+        verifyNoInteractions(storage);
     }
 
     @Test
-    void missingApiKeyAllowsUploadWithoutCallingGemini() throws Exception {
+    void missingApiKeyBlocksUploadWithoutCallingGemini() throws Exception {
         var missingKeyClient = new GeminiProductImageClient(RestClient.builder(), new ObjectMapper(), "", "test-model", 3, 15);
         var service = new FileUploadServiceImpl(storage, new ProductImageValidator(missingKeyClient), 1024, 3);
         mvc = MockMvcBuilders.standaloneSetup(new FileUploadController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
-        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/dress.jpg");
 
         mvc.perform(multipart("/uploads").file(image("file", "dress.jpg")).param("folder", "PRODUCTS"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.url").value("https://cdn.test/dress.jpg"));
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"));
         verifyNoInteractions(gemini);
+        verifyNoInteractions(storage);
     }
 
     @Test

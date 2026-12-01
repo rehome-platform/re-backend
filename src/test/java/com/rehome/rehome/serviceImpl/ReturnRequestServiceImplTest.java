@@ -720,7 +720,8 @@ class ReturnRequestServiceImplTest {
         assertThat(item.getItemAction()).isNull();
         assertThat(item.getResolvedAt()).isNull();
         verify(returnRequestRepository, never()).save(any());
-        verifyNoInteractions(orderService, queueService, businessNotifications, auditLogger, degradedItemCaseRepository);
+        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN), eq(RR_ID.toString()), eq(moderator));
+        verifyNoInteractions(orderService, businessNotifications, auditLogger, degradedItemCaseRepository);
     }
 
     @Test

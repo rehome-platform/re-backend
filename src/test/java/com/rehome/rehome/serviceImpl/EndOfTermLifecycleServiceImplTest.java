@@ -2,6 +2,7 @@ package com.rehome.rehome.serviceImpl;
 
 import com.rehome.rehome.component.BusinessNotifications;
 import com.rehome.rehome.entity.enums.EndOfTermChoice;
+import com.rehome.rehome.entity.enums.NotificationType;
 import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
@@ -92,6 +93,8 @@ class EndOfTermLifecycleServiceImplTest {
         assertThat(product.getCurrentTerm()).isEqualTo((short) 2);
         assertThat(product.getTermStartedAt()).isBetween(before, after);
         verify(productRepository).save(product);
+        verify(businessNotifications).product(eq(product), eq(NotificationType.TERM_EXPIRY),
+                org.mockito.ArgumentMatchers.contains("2"), org.mockito.ArgumentMatchers.contains("15%"));
     }
 
     @Test
@@ -143,12 +146,30 @@ class EndOfTermLifecycleServiceImplTest {
         verify(endOfTermDecisionService, never()).createDecision(any(), any());
     }
 
+    @Test
+    void overdueUnansweredDecision_marksProductUnclaimedAndNotifiesMember() {
+        Product product = Product.builder().id(PRODUCT_ID).status(ProductStatus.WAREHOUSE).build();
+        EndOfTermDecision decision = EndOfTermDecision.builder().id(UUID.randomUUID())
+                .product(product).decision(null).deadline(Instant.now().minus(1, ChronoUnit.HOURS)).build();
+        when(endOfTermDecisionRepository.findOverdueUnansweredWarehouseDecisions(any()))
+                .thenReturn(List.of(decision));
+
+        service.processTermsAndDeadlines();
+
+        assertThat(decision.getDecision()).isEqualTo(EndOfTermChoice.UNCLAIMED);
+        assertThat(decision.getDecidedAt()).isNotNull();
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
+        verify(endOfTermDecisionRepository).save(decision);
+        verify(productRepository).save(product);
+        verify(businessNotifications).product(eq(product), eq(NotificationType.TERM_EXPIRY), any(), any());
+    }
+
     // ==================== TAKE_BACK quá hạn lấy hàng -> UNCLAIMED ====================
 
     @Test
     @DisplayName("TAKE_BACK quá 30 ngày chưa đến kho nhận hàng -> Product.status = UNCLAIMED")
     void markUnclaimed_overdueTakeBack_setsProductUnclaimed() {
-        Product product = Product.builder().id(PRODUCT_ID).status(ProductStatus.WAREHOUSE).build();
+        Product product = Product.builder().id(PRODUCT_ID).status(ProductStatus.WITHDRAWN).build();
         EndOfTermDecision decision = EndOfTermDecision.builder().id(UUID.randomUUID())
                 .product(product).decision(EndOfTermChoice.TAKE_BACK)
                 .decidedAt(Instant.now().minus(31, ChronoUnit.DAYS)).build();
@@ -159,6 +180,22 @@ class EndOfTermLifecycleServiceImplTest {
 
         assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
         verify(productRepository).save(product);
+    }
+
+    @Test
+    @DisplayName("TAKE_BACK cua mon da tu thien khong bi job doi lai thanh vo thua nhan")
+    void markUnclaimed_donatedProduct_keepsDonatedStatus() {
+        Product product = Product.builder().id(PRODUCT_ID).status(ProductStatus.DONATED).build();
+        EndOfTermDecision decision = EndOfTermDecision.builder().id(UUID.randomUUID())
+                .product(product).decision(EndOfTermChoice.TAKE_BACK)
+                .decidedAt(Instant.now().minus(31, ChronoUnit.DAYS)).build();
+        when(endOfTermDecisionRepository.findAllByDecisionAndTakenBackAtIsNullAndDecidedAtBefore(
+                eq(EndOfTermChoice.TAKE_BACK), any())).thenReturn(List.of(decision));
+
+        service.processTermsAndDeadlines();
+
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.DONATED);
+        verify(productRepository, never()).save(product);
     }
 
     @Test

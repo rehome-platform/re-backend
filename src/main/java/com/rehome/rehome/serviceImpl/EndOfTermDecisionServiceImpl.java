@@ -17,6 +17,7 @@ import com.rehome.rehome.dto.request.ReConsignDeclineRequest;
 import com.rehome.rehome.dto.request.ReConsignTermsRequest;
 import com.rehome.rehome.dto.response.DecideEndOfTermResponse;
 import com.rehome.rehome.dto.response.PendingReConsignResponse;
+import com.rehome.rehome.dto.response.PendingReConsignResponse.NegotiationHistoryItem;
 import com.rehome.rehome.dto.response.ReConsignCounterOfferResponse;
 import com.rehome.rehome.dto.response.ReConsignTermsResponse;
 import com.rehome.rehome.entity.auth.Account;
@@ -151,6 +152,8 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         UUID warehouseId = moderator.getWarehouse().getId();
         int moderatorResponseDays = systemConfigReader.getInt(SystemConfigKeys.RE_CONSIGN_MODERATOR_RESPONSE_DAYS,
                 SystemConfigKeys.DEFAULT_RE_CONSIGN_MODERATOR_RESPONSE_DAYS);
+        int maxCounterRounds = systemConfigReader.getInt(SystemConfigKeys.RE_CONSIGN_MAX_COUNTER_ROUNDS,
+                SystemConfigKeys.DEFAULT_RE_CONSIGN_MAX_COUNTER_ROUNDS);
         Instant now = Instant.now();
 
         List<PendingReConsignResponse> result = new ArrayList<>();
@@ -165,6 +168,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             row.setPreviousAgreedPrice(p.getConsignmentReceipt().getAgreedPrice());
             row.setDecidedAt(d.getDecidedAt());
             row.setReConsignStatus(ReConsignStatus.AWAITING_PRICE);
+            populateNegotiationInfo(row, d, maxCounterRounds);
             result.add(row);
         });
 
@@ -185,6 +189,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             row.setCounteredAt(d.getCounteredAt());
             row.setModeratorResponseDeadline(responseDeadline);
             row.setOverdue(responseDeadline != null && now.isAfter(responseDeadline));
+            populateNegotiationInfo(row, d, maxCounterRounds);
             result.add(row);
         });
 
@@ -312,6 +317,9 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         if (decision.getReConsignStatus() != ReConsignStatus.PROPOSED) {
             throw new AppException(ErrorCode.RE_CONSIGN_NOT_PROPOSED);
         }
+        if (decision.getModeratorResponse() == ReConsignCounterResponseAction.ACCEPT) {
+            throw new AppException(ErrorCode.RE_CONSIGN_COUNTER_LIMIT);
+        }
         Instant now = Instant.now();
         if (decision.getProposalDeadline() != null && now.isAfter(decision.getProposalDeadline())) {
             throw new AppException(ErrorCode.RE_CONSIGN_PROPOSAL_EXPIRED);
@@ -360,7 +368,6 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         if (status != ReConsignStatus.PROPOSED && status != ReConsignStatus.COUNTER_OFFERED) {
             throw new AppException(ErrorCode.RE_CONSIGN_NOT_PROPOSED);
         }
-
         Instant now = Instant.now();
         voidDraftReceipt(decision.getNewReceipt(), "Member không đồng ý ký gửi lại", now);
 
@@ -487,6 +494,19 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
                 .price(price)
                 .note(note)
                 .build());
+    }
+
+    private void populateNegotiationInfo(PendingReConsignResponse row, EndOfTermDecision decision,
+                                         int maxCounterRounds) {
+        row.setCounterRoundsUsed(decision.getCounterRoundsUsed());
+        row.setMaxCounterRounds(maxCounterRounds);
+        row.setProposalDeadline(decision.getProposalDeadline());
+        row.setNewReceiptId(decision.getNewReceipt() == null ? null : decision.getNewReceipt().getId());
+        row.setNegotiationHistory(negotiationHistoryRepository
+                .findByDecision_IdOrderByCreatedAtAsc(decision.getId()).stream()
+                .map(history -> new NegotiationHistoryItem(history.getActor(), history.getAction(),
+                        history.getPrice(), history.getNote(), history.getCreatedAt()))
+                .toList());
     }
 
     private void notifyWarehouseModerators(Warehouse warehouse, NotificationType type, String title, String message) {

@@ -29,6 +29,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -58,6 +59,7 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
         advanceTerms(now);
         openEndOfTermDecisions(now);
         markUnclaimedForOverdueTakeBack(now);
+        markUnclaimedForNoEndOfTermDecision(now);
         remindReConsignProposals(now);
         expireReConsignProposals(now);
         flagOverdueReConsignCounterOffers(now);
@@ -74,6 +76,16 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
                 product.setCurrentTerm(nextTerm);
                 product.setTermStartedAt(now);
                 productRepository.save(product);
+
+                BigDecimal commissionRate = commissionRateForTerm(receipt, nextTerm);
+                int freeWithdrawalDays = receipt.getFreeWithdrawalWindowDays() == null
+                        ? 0 : receipt.getFreeWithdrawalWindowDays();
+                Instant freeWithdrawalDeadline = now.plus(freeWithdrawalDays, ChronoUnit.DAYS);
+                businessNotifications.product(product, NotificationType.TERM_EXPIRY,
+                        "Da sang ky ky gui " + nextTerm,
+                        "Ky moi ap dung hoa hong " + commissionRate.multiply(BigDecimal.valueOf(100))
+                                .stripTrailingZeros().toPlainString() + "%. Han rut mien phi den "
+                                + NotificationFormatting.deadline(freeWithdrawalDeadline) + ".");
 
                 log.info(">>>> Sang ky moi: productId={}, currentTerm={}", product.getId(), nextTerm);
             }
@@ -100,12 +112,46 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
 
         for (EndOfTermDecision decision : overdue) {
             Product product = decision.getProduct();
+            if (product.getStatus() != ProductStatus.WITHDRAWN) {
+                continue;
+            }
             product.setStatus(ProductStatus.UNCLAIMED);
             productRepository.save(product);
 
             log.info(">>>> Qua han den kho nhan hang sau TAKE_BACK, danh dau vo thua nhan: productId={}",
                     product.getId());
         }
+    }
+
+    private void markUnclaimedForNoEndOfTermDecision(Instant now) {
+        for (EndOfTermDecision decision : endOfTermDecisionRepository
+                .findOverdueUnansweredWarehouseDecisions(now)) {
+            Product product = decision.getProduct();
+            if (decision.getDecision() != null || product.getStatus() != ProductStatus.WAREHOUSE) {
+                continue;
+            }
+
+            decision.setDecision(EndOfTermChoice.UNCLAIMED);
+            decision.setDecidedAt(now);
+            endOfTermDecisionRepository.save(decision);
+
+            product.setStatus(ProductStatus.UNCLAIMED);
+            productRepository.save(product);
+
+            businessNotifications.product(product, NotificationType.TERM_EXPIRY,
+                    "San pham da chuyen thanh vo thua nhan",
+                    "Ban da qua han chon nhan lai hoac ky gui tiep. San pham da chuyen thanh vo thua nhan.");
+            log.info(">>>> Het han quyet dinh cuoi ky, danh dau vo thua nhan: decisionId={}, productId={}",
+                    decision.getId(), product.getId());
+        }
+    }
+
+    private BigDecimal commissionRateForTerm(ConsignmentReceipt receipt, short term) {
+        return switch (term) {
+            case 1 -> receipt.getCommissionRateTerm1();
+            case 2 -> receipt.getCommissionRateTerm2();
+            default -> receipt.getCommissionRateTerm3();
+        };
     }
 
     private void remindReConsignProposals(Instant now) {

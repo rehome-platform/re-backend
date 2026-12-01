@@ -222,9 +222,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         BigDecimal agreedPrice = request.getAgreedPrice().setScale(2, RoundingMode.HALF_UP);
         BigDecimal floorPriceRatio = systemConfigReader.getDecimal(SystemConfigKeys.FLOOR_PRICE_RATIO,
                 SystemConfigKeys.DEFAULT_FLOOR_PRICE_RATIO);
-        BigDecimal floorPrice = request.getFloorPrice() != null
-                ? request.getFloorPrice().setScale(2, RoundingMode.HALF_UP)
-                : agreedPrice.multiply(floorPriceRatio).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal floorPrice = agreedPrice.multiply(floorPriceRatio).setScale(2, RoundingMode.HALF_UP);
         if (floorPrice.signum() <= 0 || floorPrice.compareTo(agreedPrice) > 0) {
             throw new AppException(ErrorCode.INVALID_FLOOR_PRICE);
         }
@@ -432,9 +430,7 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             agreedPrice = agreedPrice.setScale(2, RoundingMode.HALF_UP);
             BigDecimal ratio = systemConfigReader.getDecimal(SystemConfigKeys.FLOOR_PRICE_RATIO,
                     SystemConfigKeys.DEFAULT_FLOOR_PRICE_RATIO);
-            BigDecimal floorPrice = request.getFloorPrice() != null
-                    ? request.getFloorPrice().setScale(2, RoundingMode.HALF_UP)
-                    : agreedPrice.multiply(ratio).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal floorPrice = agreedPrice.multiply(ratio).setScale(2, RoundingMode.HALF_UP);
             if (floorPrice.signum() <= 0 || floorPrice.compareTo(agreedPrice) > 0) {
                 throw new AppException(ErrorCode.INVALID_FLOOR_PRICE);
             }

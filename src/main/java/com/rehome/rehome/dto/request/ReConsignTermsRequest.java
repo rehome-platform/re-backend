@@ -18,7 +18,7 @@ public class ReConsignTermsRequest {
     @Positive(message = "agreedPrice phải lớn hơn 0.")
     private BigDecimal agreedPrice;
 
-    @Positive(message = "floorPrice phải lớn hơn 0.")
+    // Kept for compatibility with existing clients; the backend always calculates this value.
     private BigDecimal floorPrice;
 
     @Positive(message = "termLengthDays phải lớn hơn 0.")

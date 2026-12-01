@@ -310,10 +310,12 @@ class EndOfTermReConsignTest {
         EndOfTermDecision d = counterOfferedDecision();
         ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
         req.setAction(ReConsignCounterResponseAction.ACCEPT);
+        req.setFloorPrice(new BigDecimal("50000"));
 
         ReConsignTermsResponse res = service.counterResponse(moderatorKhoA, d.getId(), req);
 
         assertEquals(0, new BigDecimal("350000").compareTo(d.getNewReceipt().getAgreedPrice()));
+        assertEquals(0, new BigDecimal("175000").compareTo(d.getNewReceipt().getFloorPrice()));
         assertEquals(ReConsignStatus.PROPOSED, d.getReConsignStatus());
         assertEquals(2, d.getProposalRound());
         assertEquals(ReConsignCounterResponseAction.ACCEPT, d.getModeratorResponse());
@@ -327,10 +329,12 @@ class EndOfTermReConsignTest {
         ReConsignCounterResponseRequest req = new ReConsignCounterResponseRequest();
         req.setAction(ReConsignCounterResponseAction.REPROPOSE);
         req.setAgreedPrice(new BigDecimal("320000"));
+        req.setFloorPrice(new BigDecimal("50000"));
 
         service.counterResponse(moderatorKhoA, d.getId(), req);
 
         assertEquals(0, new BigDecimal("320000").compareTo(d.getNewReceipt().getAgreedPrice()));
+        assertEquals(0, new BigDecimal("160000").compareTo(d.getNewReceipt().getFloorPrice()));
     }
 
     @Test
@@ -427,17 +431,17 @@ class EndOfTermReConsignTest {
     }
 
     @Test
-    void moderatorChotGia_duocDatGiaSanVaThoiHanRieng() {
+    void moderatorChotGia_luonTinhGiaSanTheoTyLeVaVanDatDuocThoiHanRieng() {
         EndOfTermDecision d = decision(EndOfTermChoice.RE_CONSIGN, Instant.now().plus(10, ChronoUnit.DAYS));
-        ReConsignTermsRequest req = terms("300000");
-        req.setFloorPrice(new BigDecimal("200000"));
+        ReConsignTermsRequest req = terms("200000");
+        req.setFloorPrice(new BigDecimal("50000"));
         req.setTermLengthDays(45);
 
         service.setReConsignTerms(moderatorKhoA, d.getId(), req);
 
         ArgumentCaptor<ConsignmentReceipt> captor = ArgumentCaptor.forClass(ConsignmentReceipt.class);
         verify(consignmentReceiptRepository).save(captor.capture());
-        assertEquals(0, new BigDecimal("200000").compareTo(captor.getValue().getFloorPrice()));
+        assertEquals(0, new BigDecimal("100000").compareTo(captor.getValue().getFloorPrice()));
         assertEquals(45, captor.getValue().getTermLengthDays());
     }
 
@@ -491,14 +495,16 @@ class EndOfTermReConsignTest {
     }
 
     @Test
-    void giaSanLonHonGiaThoaThuan_biTuChoi() {
+    void giaSanGuiLenLonHonGiaThoaThuan_vanBiBoQua() {
         EndOfTermDecision d = decision(EndOfTermChoice.RE_CONSIGN, Instant.now().plus(10, ChronoUnit.DAYS));
         ReConsignTermsRequest req = terms("300000");
         req.setFloorPrice(new BigDecimal("350000"));
 
-        AppException ex = assertThrows(AppException.class,
-                () -> service.setReConsignTerms(moderatorKhoA, d.getId(), req));
-        assertEquals(ErrorCode.INVALID_FLOOR_PRICE, ex.getErrorCode());
+        service.setReConsignTerms(moderatorKhoA, d.getId(), req);
+
+        ArgumentCaptor<ConsignmentReceipt> captor = ArgumentCaptor.forClass(ConsignmentReceipt.class);
+        verify(consignmentReceiptRepository).save(captor.capture());
+        assertEquals(0, new BigDecimal("150000").compareTo(captor.getValue().getFloorPrice()));
     }
 
     // ---------------------------------------------------------------- danh sách chờ chốt giá

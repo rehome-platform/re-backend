@@ -57,6 +57,7 @@ public class GeminiProductImageClient {
     private final RestClient client;
     private final ObjectMapper mapper;
     private final String model;
+    private final String apiKeyForLogRedaction;
     private final int connectTimeoutSeconds;
     private final int readTimeoutSeconds;
 
@@ -68,6 +69,7 @@ public class GeminiProductImageClient {
             @Value("${app.storage.product-image-validation.read-timeout-seconds:60}") int readTimeoutSeconds) {
         this.mapper = mapper;
         this.model = model;
+        this.apiKeyForLogRedaction = apiKey == null ? "" : apiKey;
         this.connectTimeoutSeconds = connectTimeoutSeconds;
         this.readTimeoutSeconds = readTimeoutSeconds;
         if (apiKey == null || apiKey.isBlank()) {
@@ -87,6 +89,7 @@ public class GeminiProductImageClient {
         this.client = client;
         this.mapper = mapper;
         this.model = model;
+        this.apiKeyForLogRedaction = "";
         this.connectTimeoutSeconds = 3;
         this.readTimeoutSeconds = 60;
     }
@@ -149,8 +152,8 @@ public class GeminiProductImageClient {
             throw unavailable();
         }
         if (!response.getStatusCode().is2xxSuccessful()) {
-            log.warn("Gemini product image validation failed: model={} reason=HTTP_ERROR httpStatus={} providerStatus={} elapsedMs={}",
-                    model, status, providerStatus(bytes), elapsedMillis(startedNanos));
+            log.warn("Gemini product image validation failed: model={} reason=HTTP_ERROR httpStatus={} providerStatus={} providerMessage={} elapsedMs={}",
+                    model, status, providerStatus(bytes), providerMessage(bytes), elapsedMillis(startedNanos));
             throw unavailable();
         }
         try {
@@ -175,6 +178,21 @@ public class GeminiProductImageClient {
                     "UNAUTHENTICATED").contains(status) ? status : "UNKNOWN";
         } catch (IOException | RuntimeException ignored) {
             return "UNKNOWN";
+        }
+    }
+
+    private String providerMessage(byte[] bytes) {
+        try {
+            String message = mapper.readTree(bytes).path("error").path("message").asText("");
+            if (message.isBlank()) return "UNAVAILABLE";
+            message = message.replaceAll("[\\p{Cntrl}&&[^\\t]]", " ").replaceAll("\\s+", " ").trim();
+            if (!apiKeyForLogRedaction.isBlank()) {
+                message = message.replace(apiKeyForLogRedaction, "[REDACTED]");
+            }
+            message = message.replaceAll("AIza[0-9A-Za-z_-]{20,}", "[REDACTED]");
+            return message.length() <= 300 ? message : message.substring(0, 300) + "…";
+        } catch (IOException | RuntimeException ignored) {
+            return "UNAVAILABLE";
         }
     }
 

@@ -211,13 +211,14 @@ class GeminiProductImageClientTest {
     }
 
     @Test
-    void providerStatusIsLoggedWithoutProviderMessageOrKey(CapturedOutput output) {
+    void providerMessageIsLoggedWithApiKeyRedacted(CapturedOutput output) {
         server.expect(requestTo(ENDPOINT)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body("{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"Private details test-key\"}}"));
+                .body("{\"error\":{\"status\":\"RESOURCE_EXHAUSTED\",\"message\":\"Quota exceeded; key AIza123456789012345678901234567890123\"}}"));
         assertUnavailable();
         assertThat(output.getAll()).contains("httpStatus=429", "providerStatus=RESOURCE_EXHAUSTED")
-                .doesNotContain("Private details", "test-key");
+                .contains("providerMessage=Quota exceeded; key [REDACTED]")
+                .doesNotContain("AIza123456789012345678901234567890123");
     }
 
     @Test

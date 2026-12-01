@@ -167,6 +167,42 @@ class EndOfTermReConsignTest {
     }
 
     @Test
+    void counterOffer_afterModeratorAcceptsMemberOffer_isRejectedEvenWhenRoundsRemain() {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.setModeratorResponse(ReConsignCounterResponseAction.ACCEPT);
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("360000"));
+
+        AppException ex = assertThrows(AppException.class, () -> service.counterOffer(member, d.getId(), req));
+
+        assertEquals(ErrorCode.RE_CONSIGN_COUNTER_LIMIT, ex.getErrorCode());
+        assertEquals(0, d.getCounterRoundsUsed());
+        verify(decisionRepository, never()).save(d);
+    }
+
+    @Test
+    void counterOffer_afterModeratorReproposes_isAllowedWhileRoundsRemain() {
+        assertMemberCanCounterAfter(ReConsignCounterResponseAction.REPROPOSE);
+    }
+
+    @Test
+    void counterOffer_afterModeratorKeepsPrice_isAllowedWhileRoundsRemain() {
+        assertMemberCanCounterAfter(ReConsignCounterResponseAction.KEEP);
+    }
+
+    private void assertMemberCanCounterAfter(ReConsignCounterResponseAction moderatorAction) {
+        EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
+        d.setModeratorResponse(moderatorAction);
+        ReConsignCounterOfferRequest req = new ReConsignCounterOfferRequest();
+        req.setPrice(new BigDecimal("360000"));
+
+        service.counterOffer(member, d.getId(), req);
+
+        assertEquals(ReConsignStatus.COUNTER_OFFERED, d.getReConsignStatus());
+        assertEquals(1, d.getCounterRoundsUsed());
+    }
+
+    @Test
     void counterOffer_khongPhaiChuSoHuu_biTuChoi() {
         EndOfTermDecision d = proposedDecision(Instant.now().plus(5, ChronoUnit.DAYS));
         Account other = Account.builder().id(UUID.randomUUID()).role(Role.MEMBER).build();
@@ -479,5 +515,36 @@ class EndOfTermReConsignTest {
         assertEquals("Q7-AK-000845", list.get(0).getProductId());
         assertEquals(0, new BigDecimal("450000").compareTo(list.get(0).getPreviousAgreedPrice()));
         verify(decisionRepository).findPendingPricingByWarehouse(khoA.getId());
+    }
+
+    @Test
+    void danhSachChoThuongLuong_coSoLuotHanVaLichSu() {
+        Instant proposalDeadline = Instant.now().plus(3, ChronoUnit.DAYS);
+        ConsignmentReceipt draft = ConsignmentReceipt.builder().id(UUID.randomUUID())
+                .agreedPrice(new BigDecimal("300000")).build();
+        EndOfTermDecision d = EndOfTermDecision.builder().id(UUID.randomUUID()).product(product)
+                .decision(EndOfTermChoice.RE_CONSIGN).newReceipt(draft)
+                .reConsignStatus(ReConsignStatus.COUNTER_OFFERED).counterRoundsUsed(1)
+                .proposalDeadline(proposalDeadline).build();
+        var history = com.rehome.rehome.entity.marketplace.ReConsignNegotiationHistory.builder()
+                .decision(d).actor(Role.MEMBER)
+                .action(com.rehome.rehome.entity.enums.ReConsignNegotiationAction.COUNTER_OFFER)
+                .price(new BigDecimal("320000")).note("Xin xem xet lai")
+                .createdAt(Instant.now()).build();
+        when(decisionRepository.findCounterOfferedByWarehouse(khoA.getId())).thenReturn(List.of(d));
+        when(negotiationHistoryRepository.findByDecision_IdOrderByCreatedAtAsc(d.getId()))
+                .thenReturn(List.of(history));
+
+        List<PendingReConsignResponse> rows = service.listPendingPricing(moderatorKhoA);
+
+        PendingReConsignResponse row = rows.get(0);
+        assertEquals(1, row.getCounterRoundsUsed());
+        assertEquals(2, row.getMaxCounterRounds());
+        assertEquals(proposalDeadline, row.getProposalDeadline());
+        assertEquals(draft.getId(), row.getNewReceiptId());
+        assertEquals(1, row.getNegotiationHistory().size());
+        assertEquals(Role.MEMBER, row.getNegotiationHistory().get(0).actor());
+        assertEquals(com.rehome.rehome.entity.enums.ReConsignNegotiationAction.COUNTER_OFFER,
+                row.getNegotiationHistory().get(0).action());
     }
 }

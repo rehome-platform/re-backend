@@ -63,4 +63,9 @@ public interface EndOfTermDecisionRepository extends JpaRepository<EndOfTermDeci
             + "where d.decision = :decision and d.takenBackAt is null and d.decidedAt < :cutoff")
     List<EndOfTermDecision> findAllByDecisionAndTakenBackAtIsNullAndDecidedAtBefore(
             @Param("decision") EndOfTermChoice decision, @Param("cutoff") Instant cutoff);
+
+    @Query("select d from EndOfTermDecision d join fetch d.product p "
+            + "where d.decision is null and d.deadline < :now "
+            + "and p.status = com.rehome.rehome.entity.enums.ProductStatus.WAREHOUSE")
+    List<EndOfTermDecision> findOverdueUnansweredWarehouseDecisions(@Param("now") Instant now);
 }

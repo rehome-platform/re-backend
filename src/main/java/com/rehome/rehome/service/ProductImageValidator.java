@@ -19,13 +19,14 @@ public class ProductImageValidator {
         try {
             kind = gemini.classify(content, contentType);
         } catch (AppException failure) {
-            if (failure.getErrorCode() != ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE) throw failure;
-            log.warn("Product image classification unavailable; allowing upload without a clothing verdict");
-            return ImageKind.UNCERTAIN;
+            if (failure.getErrorCode() == ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE) {
+                log.warn("Product image classification unavailable; blocking upload without a clothing verdict");
+            }
+            throw failure;
         }
         if (kind == null) {
-            log.warn("Product image classification returned no verdict; allowing upload without a clothing verdict");
-            return ImageKind.UNCERTAIN;
+            log.warn("Product image classification returned no verdict; blocking upload without a clothing verdict");
+            throw new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE);
         }
         return switch (kind) {
             case TOP, BOTTOM, DRESS -> kind;

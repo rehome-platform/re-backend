@@ -8,6 +8,7 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Getter
@@ -22,10 +23,23 @@ public class PendingReConsignResponse {
     private BigDecimal previousAgreedPrice;
     private Instant decidedAt;
 
+    private int counterRoundsUsed;
+    private int maxCounterRounds;
+    private Instant proposalDeadline;
+    private UUID newReceiptId;
+    private List<NegotiationHistoryItem> negotiationHistory;
+
     private ReConsignStatus reConsignStatus;
     private BigDecimal memberCounterPrice;
     private String memberCounterNote;
     private Instant counteredAt;
     private Instant moderatorResponseDeadline;
     private boolean overdue;
+
+    public record NegotiationHistoryItem(
+            com.rehome.rehome.entity.enums.Role actor,
+            com.rehome.rehome.entity.enums.ReConsignNegotiationAction action,
+            BigDecimal price,
+            String note,
+            Instant createdAt) {}
 }

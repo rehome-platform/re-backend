@@ -44,6 +44,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -98,6 +99,9 @@ public class ProductServiceImpl implements ProductService {
     private final ReturnRequestRepository returnRequestRepository;
     private final ProductListCache productListCache;
     private final com.rehome.rehome.service.ProductCatalogReader productCatalogReader;
+
+    @Value("${app.end-of-term.take-back-pickup-deadline-days:30}")
+    private long takeBackPickupDeadlineDays;
 
     private final ShippingFeeQuoteCache shippingFeePreviewCache = new ShippingFeeQuoteCache(Duration.ofMinutes(5));
 
@@ -744,6 +748,8 @@ public class ProductServiceImpl implements ProductService {
                 .orElse(null);
         UUID degradedCaseId = degradedItemCaseRepository.findPendingByProductIds(List.of(product.getId()))
                 .stream().findFirst().map(DegradedItemCase::getId).orElse(null);
+        EndOfTermDecision takeBackDecision = endOfTermDecisionRepository.findByProductIds(List.of(product.getId()))
+                .stream().findFirst().orElse(null);
         ItemWithdrawalRequest activeWithdrawal = product.getStatus() == ProductStatus.WAREHOUSE
                 || product.getStatus() == ProductStatus.WITHDRAWN
                 ? itemWithdrawalRequestRepository.findFirstByProduct_IdAndStatusIn(
@@ -781,6 +787,11 @@ public class ProductServiceImpl implements ProductService {
                 .decisionId(decisionId)
                 .degradedCaseId(degradedCaseId)
                 .pendingReturnRequestId(pendingReturnRequests(List.of(product)).get(product.getId()))
+                .pendingTakeBack(isPendingTakeBack(product, takeBackDecision))
+                .takeBackDeadline(product.getStatus() == ProductStatus.WITHDRAWN
+                        ? takeBackDeadline(takeBackDecision) : null)
+                .takenBackAt(product.getStatus() == ProductStatus.WITHDRAWN && takeBackDecision != null
+                        ? takeBackDecision.getTakenBackAt() : null)
                 .build();
     }
 
@@ -812,6 +823,14 @@ public class ProductServiceImpl implements ProductService {
         Map<String, UUID> pendingReturns = pendingReturnRequests(result.getContent());
         Map<String, ItemWithdrawalRequest> activeWithdrawals = activeWithdrawalsByProductId(result.getContent());
         List<String> productIds = result.getContent().stream().map(Product::getId).toList();
+        List<String> withdrawnProductIds = result.getContent().stream()
+                .filter(p -> p.getStatus() == ProductStatus.WITHDRAWN)
+                .map(Product::getId).toList();
+        Map<String, EndOfTermDecision> takeBackDecisions = withdrawnProductIds.isEmpty() ? Map.of()
+                : endOfTermDecisionRepository.findByProductIds(withdrawnProductIds).stream()
+                        .filter(d -> d.getDecision() == EndOfTermChoice.TAKE_BACK)
+                        .collect(Collectors.toMap(d -> d.getProduct().getId(), d -> d,
+                                (first, ignored) -> first));
         Map<String, List<String>> photosByProductId = productIds.isEmpty() ? Map.of() : productPhotoRepository
                 .findByProduct_IdInOrderByDisplayOrderAscIdAsc(productIds).stream()
                 .collect(Collectors.groupingBy(photo -> photo.getProduct().getId(),
@@ -821,6 +840,7 @@ public class ProductServiceImpl implements ProductService {
             List<String> photos = photosByProductId.getOrDefault(p.getId(), List.of());
             Category category = p.getCategory();
             ItemWithdrawalRequest activeWithdrawal = activeWithdrawals.get(p.getId());
+            EndOfTermDecision takeBackDecision = takeBackDecisions.get(p.getId());
             return InventoryItemResponse.builder()
                 .labelPrintedAt(p.getLabelPrintedAt())
                 .activeWithdrawalId(activeWithdrawal == null ? null : activeWithdrawal.getId())
@@ -839,8 +859,24 @@ public class ProductServiceImpl implements ProductService {
                 .daysIntoTerm(daysIntoCurrentTerm(p))
                 .currentPrice(p.getCurrentPrice())
                 .pendingReturnRequestId(pendingReturns.get(p.getId()))
+                .pendingTakeBack(isPendingTakeBack(p, takeBackDecision))
+                .takeBackDeadline(takeBackDeadline(takeBackDecision))
+                .takenBackAt(takeBackDecision == null ? null : takeBackDecision.getTakenBackAt())
                 .build();
         }));
+    }
+
+    private boolean isPendingTakeBack(Product product, EndOfTermDecision decision) {
+        return product.getStatus() == ProductStatus.WITHDRAWN
+                && decision != null
+                && decision.getDecision() == EndOfTermChoice.TAKE_BACK
+                && decision.getTakenBackAt() == null;
+    }
+
+    private java.time.Instant takeBackDeadline(EndOfTermDecision decision) {
+        return decision == null || decision.getDecision() != EndOfTermChoice.TAKE_BACK
+                || decision.getDecidedAt() == null
+                ? null : decision.getDecidedAt().plus(takeBackPickupDeadlineDays, ChronoUnit.DAYS);
     }
 
     private Map<String, ItemWithdrawalRequest> activeWithdrawalsByProductId(List<Product> products) {

@@ -58,4 +58,7 @@ public class ProductSkuLookupResponse {
 
     private UUID decisionId;
     private UUID degradedCaseId;
+    private boolean pendingTakeBack;
+    private Instant takeBackDeadline;
+    private Instant takenBackAt;
 }

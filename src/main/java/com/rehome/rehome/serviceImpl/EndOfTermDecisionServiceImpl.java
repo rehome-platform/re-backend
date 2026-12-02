@@ -21,6 +21,7 @@ import com.rehome.rehome.dto.response.PendingReConsignResponse.NegotiationHistor
 import com.rehome.rehome.dto.response.ReConsignCounterOfferResponse;
 import com.rehome.rehome.dto.response.ReConsignTermsResponse;
 import com.rehome.rehome.entity.auth.Account;
+import com.rehome.rehome.entity.auth.ModeratorProfile;
 import com.rehome.rehome.entity.enums.EndOfTermChoice;
 import com.rehome.rehome.entity.enums.AccountStatus;
 import com.rehome.rehome.entity.enums.ProductStatus;
@@ -28,6 +29,7 @@ import com.rehome.rehome.entity.enums.Role;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
 import com.rehome.rehome.entity.marketplace.Product;
+import com.rehome.rehome.entity.marketplace.QueueItem;
 import com.rehome.rehome.entity.marketplace.ReConsignNegotiationHistory;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.exception.AppException;
@@ -36,11 +38,14 @@ import com.rehome.rehome.repository.AccountRepository;
 import com.rehome.rehome.repository.ConsignmentReceiptRepository;
 import com.rehome.rehome.repository.EndOfTermDecisionRepository;
 import com.rehome.rehome.repository.ProductRepository;
+import com.rehome.rehome.repository.QueueItemRepository;
+import com.rehome.rehome.repository.ModeratorProfileRepository;
 import com.rehome.rehome.repository.ReConsignNegotiationHistoryRepository;
 import com.rehome.rehome.service.ContentModerationService;
 import com.rehome.rehome.service.EndOfTermDecisionService;
 import com.rehome.rehome.service.QueueService;
 import com.rehome.rehome.service.SystemConfigReader;
+import com.rehome.rehome.util.NotificationFormatting;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,7 +59,9 @@ import java.time.Year;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -70,6 +77,8 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
     private final SystemConfigReader systemConfigReader;
     private final QueueService queueService;
     private final AccountRepository accountRepository;
+    private final QueueItemRepository queueItemRepository;
+    private final ModeratorProfileRepository moderatorProfileRepository;
     private final ContentModerationService contentModerationService;
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
@@ -86,7 +95,8 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
                     productRepository.save(product);
 
                     businessNotifications.product(product, NotificationType.TERM_EXPIRY, "Món ký gửi đã hết kỳ",
-                            "vui lòng chọn nhận lại hoặc ký gửi lại trước hạn " + deadline + ".");
+                            "Vui lòng chọn nhận lại hoặc ký gửi lại trước hạn "
+                                    + NotificationFormatting.deadline(deadline) + ".");
                     return decisionRepository.save(EndOfTermDecision.builder()
                             .product(product)
                             .deadline(deadline)
@@ -194,7 +204,35 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
             result.add(row);
         });
 
+        populateQueueClaimInfo(result);
         return result;
+    }
+
+    private void populateQueueClaimInfo(List<PendingReConsignResponse> rows) {
+        List<String> decisionIds = rows.stream().map(PendingReConsignResponse::getDecisionId)
+                .filter(java.util.Objects::nonNull).map(UUID::toString).toList();
+        if (decisionIds.isEmpty()) return;
+
+        Map<String, QueueItem> queueItemsByRefId = queueItemRepository
+                .findByTypeAndRefIdIn(QueueType.RECONSIGN_COUNTER, decisionIds).stream()
+                .collect(Collectors.toMap(QueueItem::getRefId, item -> item, (first, ignored) -> first));
+        List<UUID> claimedModeratorIds = queueItemsByRefId.values().stream()
+                .map(QueueItem::getClaimedBy).filter(java.util.Objects::nonNull)
+                .map(Account::getId).distinct().toList();
+        Map<UUID, String> moderatorNames = claimedModeratorIds.isEmpty() ? Map.of()
+                : moderatorProfileRepository.findAllByAccountIdIn(claimedModeratorIds).stream()
+                        .collect(Collectors.toMap(ModeratorProfile::getAccountId,
+                                ModeratorProfile::getFullName, (first, ignored) -> first));
+
+        for (PendingReConsignResponse row : rows) {
+            if (row.getDecisionId() == null) continue;
+            QueueItem queueItem = queueItemsByRefId.get(row.getDecisionId().toString());
+            if (queueItem == null) continue;
+            row.setQueueItemId(queueItem.getId());
+            Account claimedBy = queueItem.getClaimedBy();
+            row.setClaimedBy(claimedBy == null ? null : claimedBy.getId().toString());
+            row.setClaimedByName(claimedBy == null ? null : moderatorNames.get(claimedBy.getId()));
+        }
     }
 
     @Override
@@ -293,7 +331,9 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         saveHistory(decision, Role.MODERATOR, ReConsignNegotiationAction.PROPOSE, agreedPrice, request.getModeratorNote());
 
         businessNotifications.product(product, NotificationType.TERM_EXPIRY, "ReHome đã đề xuất giá ký gửi lại",
-                "giá " + agreedPrice + "đ. Vui lòng xác nhận hoặc đề xuất lại trước hạn " + proposalDeadline + ".");
+                "Giá " + NotificationFormatting.vnd(agreedPrice)
+                        + ". Vui lòng xác nhận hoặc đề xuất lại trước hạn "
+                        + NotificationFormatting.deadline(proposalDeadline) + ".");
 
         auditLogger.logWarehouseOp(moderator, product.getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "PROPOSE_RECONSIGN_TERMS", "END_OF_TERM_DECISION", decision.getId().toString(), "PROPOSED",
@@ -476,8 +516,9 @@ public class EndOfTermDecisionServiceImpl implements EndOfTermDecisionService {
         queueService.dequeue(QueueType.RECONSIGN_COUNTER, decision.getId().toString());
 
         businessNotifications.product(product, NotificationType.TERM_EXPIRY, "ReHome phản hồi giá bạn đề xuất",
-                "giá hiện tại " + draft.getAgreedPrice() + "đ. Vui lòng xác nhận hoặc đề xuất lại trước hạn "
-                        + decision.getProposalDeadline() + ".");
+                "Giá hiện tại " + NotificationFormatting.vnd(draft.getAgreedPrice())
+                        + ". Vui lòng xác nhận hoặc đề xuất lại trước hạn "
+                        + NotificationFormatting.deadline(decision.getProposalDeadline()) + ".");
 
         auditLogger.logWarehouseOp(moderator, product.getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "RE_CONSIGN_COUNTER_RESPONSE", "END_OF_TERM_DECISION", decision.getId().toString(),

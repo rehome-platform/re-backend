@@ -13,19 +13,27 @@ import com.rehome.rehome.repository.AccountRepository;
 import com.rehome.rehome.component.BusinessNotifications;
 import com.rehome.rehome.entity.auth.MemberProfile;
 import com.rehome.rehome.entity.marketplace.ConsignmentForm;
+import com.rehome.rehome.entity.marketplace.CommunityPost;
+import com.rehome.rehome.entity.marketplace.Campaign;
 import com.rehome.rehome.entity.marketplace.Donation;
+import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
 import com.rehome.rehome.entity.marketplace.ItemWithdrawalRequest;
 import com.rehome.rehome.entity.marketplace.Order;
 import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.ProductPhoto;
 import com.rehome.rehome.entity.marketplace.QueueItem;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
+import com.rehome.rehome.entity.marketplace.ViolationReport;
+import com.rehome.rehome.entity.enums.ViolationTargetType;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.mapper.OrganizationLegalChangeMapper;
 import com.rehome.rehome.repository.ConsignmentFormRepository;
+import com.rehome.rehome.repository.CommunityPostRepository;
+import com.rehome.rehome.repository.CampaignRepository;
 import com.rehome.rehome.repository.DonationRepository;
+import com.rehome.rehome.repository.EndOfTermDecisionRepository;
 import com.rehome.rehome.repository.ItemWithdrawalRequestRepository;
 import com.rehome.rehome.repository.MemberProfileRepository;
 import com.rehome.rehome.repository.OrderItemRepository;
@@ -35,6 +43,7 @@ import com.rehome.rehome.repository.OrganizationProfileRepository;
 import com.rehome.rehome.repository.ProductPhotoRepository;
 import com.rehome.rehome.repository.QueueItemRepository;
 import com.rehome.rehome.repository.ReturnRequestRepository;
+import com.rehome.rehome.repository.ViolationReportRepository;
 import com.rehome.rehome.service.QueueService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -70,6 +79,10 @@ public class QueueServiceImpl implements QueueService {
     private final ItemWithdrawalRequestRepository itemWithdrawalRequestRepository;
     private final ProductPhotoRepository productPhotoRepository;
     private final DonationRepository donationRepository;
+    private final ViolationReportRepository violationReportRepository;
+    private final CommunityPostRepository communityPostRepository;
+    private final CampaignRepository campaignRepository;
+    private final EndOfTermDecisionRepository endOfTermDecisionRepository;
     private final AuditLogger auditLogger;
     private final ObjectMapper objectMapper;
     private final AccountRepository accountRepository;
@@ -152,6 +165,7 @@ public class QueueServiceImpl implements QueueService {
 
         Map<UUID, Order> ordersById = new HashMap<>();
         Map<UUID, List<OrderItem>> orderItemsByOrderId = new HashMap<>();
+        Map<UUID, String> itemNamesByOrderId = new HashMap<>();
 
         if (!packingOrderIds.isEmpty()) {
             orderRepository.findAllById(packingOrderIds).forEach(o -> ordersById.put(o.getId(), o));
@@ -159,6 +173,8 @@ public class QueueServiceImpl implements QueueService {
                     .forEach(oi -> orderItemsByOrderId
                             .computeIfAbsent(oi.getOrder().getId(), k -> new ArrayList<>())
                             .add(oi));
+            orderItemsByOrderId.forEach((orderId, orderItems) ->
+                    itemNamesByOrderId.put(orderId, productNames(orderItems)));
         }
 
         List<UUID> legalChangeIds = items.stream()
@@ -202,6 +218,8 @@ public class QueueServiceImpl implements QueueService {
                         .forEach(oi -> returnOrderItemsByOrderId
                                 .computeIfAbsent(oi.getOrder().getId(), k -> new ArrayList<>())
                                 .add(oi));
+                returnOrderItemsByOrderId.forEach((orderId, orderItems) ->
+                        itemNamesByOrderId.put(orderId, productNames(orderItems)));
 
                 List<UUID> accountIds = new ArrayList<>();
                 returnOrdersById.values().forEach(o -> accountIds.add(o.getBuyer().getId()));
@@ -311,8 +329,48 @@ public class QueueServiceImpl implements QueueService {
                     .forEach(d -> donationsById.put(d.getId(), d));
         }
 
+        List<UUID> violationReportIds = items.stream()
+                .filter(i -> i.getType() == QueueType.VIOLATION_REPORT)
+                .map(i -> parseUuid(i.getRefId())).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, ViolationReport> violationReportsById = new HashMap<>();
+        Map<UUID, String> violationTargetNames = new HashMap<>();
+        if (!violationReportIds.isEmpty()) {
+            violationReportRepository.findAllById(violationReportIds)
+                    .forEach(r -> violationReportsById.put(r.getId(), r));
+            List<UUID> postIds = violationReportsById.values().stream()
+                    .filter(r -> r.getTargetType() == ViolationTargetType.POST)
+                    .map(ViolationReport::getTargetId).distinct().toList();
+            if (!postIds.isEmpty()) {
+                communityPostRepository.findAllById(postIds).forEach(p ->
+                        violationTargetNames.put(p.getId(), excerpt(p.getContent())));
+            }
+            List<UUID> campaignIds = violationReportsById.values().stream()
+                    .filter(r -> r.getTargetType() == ViolationTargetType.CAMPAIGN)
+                    .map(ViolationReport::getTargetId).distinct().toList();
+            if (!campaignIds.isEmpty()) {
+                campaignRepository.findAllById(campaignIds).forEach(c ->
+                        violationTargetNames.put(c.getId(), c.getTitle()));
+            }
+            List<UUID> organizationIdsForReports = violationReportsById.values().stream()
+                    .filter(r -> r.getTargetType() == ViolationTargetType.ORGANIZATION_ACCOUNT)
+                    .map(ViolationReport::getTargetId).distinct().toList();
+            if (!organizationIdsForReports.isEmpty()) {
+                organizationProfileRepository.findAllById(organizationIdsForReports).forEach(o ->
+                        violationTargetNames.put(o.getAccountId(), o.getDisplayName()));
+            }
+        }
+
+        List<UUID> reconsignDecisionIds = items.stream()
+                .filter(i -> i.getType() == QueueType.RECONSIGN_COUNTER)
+                .map(i -> parseUuid(i.getRefId())).filter(Objects::nonNull).distinct().toList();
+        Map<UUID, EndOfTermDecision> reconsignDecisionsById = new HashMap<>();
+        if (!reconsignDecisionIds.isEmpty()) {
+            endOfTermDecisionRepository.findAllById(reconsignDecisionIds)
+                    .forEach(d -> reconsignDecisionsById.put(d.getId(), d));
+        }
+
         Instant now = Instant.now();
-        return items.stream().map(q -> {
+        List<QueueItemResponse> responses = items.stream().map(q -> {
             if (q.getType() == QueueType.PACKING) {
                 UUID orderId = parseUuid(q.getRefId());
                 Order order = orderId == null ? null : ordersById.get(orderId);
@@ -395,6 +453,53 @@ public class QueueServiceImpl implements QueueService {
             }
             return QueueItemResponse.from(q);
         }).toList();
+
+        for (int i = 0; i < items.size(); i++) {
+            QueueItem queueItem = items.get(i);
+            QueueItemResponse response = responses.get(i);
+            String itemName = response.getItemName();
+            if (queueItem.getType() == QueueType.PACKING || queueItem.getType() == QueueType.RETURN
+                    || queueItem.getType() == QueueType.RETURN_SHIP_BACK) {
+                UUID orderId = parseUuid(queueItem.getRefId());
+                itemName = orderId == null ? null : itemNamesByOrderId.get(orderId);
+            } else if (queueItem.getType() == QueueType.VIOLATION_REPORT) {
+                UUID reportId = parseUuid(queueItem.getRefId());
+                ViolationReport report = reportId == null ? null : violationReportsById.get(reportId);
+                itemName = report == null ? null : violationTargetNames.get(report.getTargetId());
+            } else if (queueItem.getType() == QueueType.RECONSIGN_COUNTER) {
+                UUID decisionId = parseUuid(queueItem.getRefId());
+                EndOfTermDecision decision = decisionId == null ? null : reconsignDecisionsById.get(decisionId);
+                itemName = decision == null || decision.getProduct() == null
+                        ? null : decision.getProduct().getName();
+            }
+            if (itemName == null || itemName.isBlank()) itemName = response.getTargetName();
+            if ((itemName == null || itemName.isBlank()) && response.getCampaignTitle() != null) {
+                itemName = response.getCampaignTitle();
+            }
+            if ((itemName == null || itemName.isBlank()) && response.getOrganizationName() != null) {
+                itemName = response.getOrganizationName();
+            }
+            if (itemName == null || itemName.isBlank()) itemName = queueItem.getType().name();
+            response.setItemName(itemName);
+
+            String refCode = response.getOrderNo() != null && !response.getOrderNo().isBlank()
+                    ? response.getOrderNo() : response.getRefCode();
+            if (refCode == null || refCode.isBlank()) refCode = queueItem.getRefId();
+            response.setRefCode(refCode);
+        }
+        return responses;
+    }
+
+    private String productNames(List<OrderItem> items) {
+        return items.stream().map(i -> i.getProduct() == null ? null : i.getProduct().getName())
+                .filter(Objects::nonNull).map(String::trim).filter(n -> !n.isEmpty())
+                .distinct().collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    private String excerpt(String content) {
+        if (content == null || content.isBlank()) return null;
+        String normalized = content.trim().replaceAll("\\s+", " ");
+        return normalized.length() <= 100 ? normalized : normalized.substring(0, 97) + "...";
     }
 
     private UUID parseUuid(String refId) {

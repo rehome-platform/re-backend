@@ -37,4 +37,7 @@ public class InventoryItemResponse {
     private Short currentTerm;
     private Integer daysIntoTerm;
     private BigDecimal currentPrice;
+    private boolean pendingTakeBack;
+    private java.time.Instant takeBackDeadline;
+    private java.time.Instant takenBackAt;
 }

@@ -147,6 +147,10 @@ class QueueServiceImplTest {
     @Mock private ItemWithdrawalRequestRepository itemWithdrawalRequestRepository;
     @Mock private ProductPhotoRepository productPhotoRepository;
     @Mock private DonationRepository donationRepository;
+    @Mock private com.rehome.rehome.repository.ViolationReportRepository violationReportRepository;
+    @Mock private com.rehome.rehome.repository.CommunityPostRepository communityPostRepository;
+    @Mock private com.rehome.rehome.repository.CampaignRepository campaignRepository;
+    @Mock private com.rehome.rehome.repository.EndOfTermDecisionRepository endOfTermDecisionRepository;
 
     @Mock private com.rehome.rehome.component.AuditLogger auditLogger;
     @org.mockito.Spy private com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -169,6 +173,30 @@ class QueueServiceImplTest {
         when(moderator.getWarehouse()).thenReturn(warehouse);
 
         responses = mockStatic(QueueItemResponse.class);
+    }
+
+    @Test
+    void list_violationReportIncludesReportedObjectNameAndReferenceCode() {
+        UUID reportId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        QueueItem queueItem = QueueItem.builder().id(UUID.randomUUID().toString())
+                .type(QueueType.VIOLATION_REPORT).refId(reportId.toString()).warehouse(warehouse).build();
+        var report = com.rehome.rehome.entity.marketplace.ViolationReport.builder().id(reportId)
+                .targetType(com.rehome.rehome.entity.enums.ViolationTargetType.CAMPAIGN)
+                .targetId(campaignId).build();
+        var campaign = com.rehome.rehome.entity.marketplace.Campaign.builder()
+                .id(campaignId).title("Áo ấm mùa đông").build();
+        when(queueItemRepository.findVisibleByType(QueueType.VIOLATION_REPORT, warehouse))
+                .thenReturn(List.of(queueItem));
+        when(violationReportRepository.findAllById(List.of(reportId))).thenReturn(List.of(report));
+        when(campaignRepository.findAllById(List.of(campaignId))).thenReturn(List.of(campaign));
+        responses.when(() -> QueueItemResponse.from(queueItem)).thenCallRealMethod();
+        responses.when(QueueItemResponse::builder).thenCallRealMethod();
+
+        QueueItemResponse response = service.list("VIOLATION_REPORT", moderator).get(0);
+
+        assertThat(response.getItemName()).isEqualTo("Áo ấm mùa đông");
+        assertThat(response.getRefCode()).isEqualTo(reportId.toString());
     }
 
     @org.junit.jupiter.params.ParameterizedTest

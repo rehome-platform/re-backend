@@ -20,6 +20,7 @@ public class ConsignmentFormRequest {
     private String description;
     private BigDecimal desiredPrice;
     private UUID warehouseId;
+    private UUID resubmittedFromFormId;
     private List<String> photoUrls;
     @Size(max = 50)
     private String size;

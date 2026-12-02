@@ -140,6 +140,7 @@ public class ModeratorConsignmentFormServiceImpl implements ModeratorConsignment
         }
 
         List<UUID> formIds = forms.stream().map(ConsignmentForm::getId).toList();
+        Map<UUID, ConsignmentForm> resubmissionAncestors = loadResubmissionAncestors(forms);
 
         Map<UUID, ConsignmentReceipt> latestReceipts = consignmentReceiptRepository.findLatestByFormIds(formIds)
                 .stream()
@@ -192,6 +193,8 @@ public class ModeratorConsignmentFormServiceImpl implements ModeratorConsignment
                     .warehouseName(form.getWarehouse() != null ? form.getWarehouse().getName() : null)
                     .member(toMemberInfo(form.getMember(), memberProfiles))
                     .moderator(toModeratorInfo(responsible, moderatorProfiles))
+                    .resubmittedFrom(toResubmittedFrom(form, resubmissionAncestors))
+                    .resubmitCount(countRejectedAncestors(form, resubmissionAncestors))
                     .receiptId(receipt != null ? receipt.getId() : null)
                     .confirmedAt(receipt != null ? receipt.getConfirmedAt() : null)
                     .productSku(product != null ? product.getId() : null)
@@ -204,6 +207,56 @@ public class ModeratorConsignmentFormServiceImpl implements ModeratorConsignment
             result.add(response);
         }
         return result;
+    }
+
+    private Map<UUID, ConsignmentForm> loadResubmissionAncestors(List<ConsignmentForm> forms) {
+        Map<UUID, ConsignmentForm> loaded = new HashMap<>();
+        Set<UUID> pending = forms.stream()
+                .map(this::resubmittedFromId)
+                .filter(id -> id != null)
+                .collect(Collectors.toSet());
+
+        while (!pending.isEmpty()) {
+            List<ConsignmentForm> batch = consignmentFormRepository.findAllById(pending);
+            pending = new HashSet<>();
+            for (ConsignmentForm ancestor : batch) {
+                loaded.put(ancestor.getId(), ancestor);
+                UUID parentId = resubmittedFromId(ancestor);
+                if (parentId != null && !loaded.containsKey(parentId)) {
+                    pending.add(parentId);
+                }
+            }
+        }
+        return loaded;
+    }
+
+    private UUID resubmittedFromId(ConsignmentForm form) {
+        return form.getResubmittedFromForm() == null ? null : form.getResubmittedFromForm().getId();
+    }
+
+    private ModeratorConsignmentFormResponse.ResubmittedFromInfo toResubmittedFrom(
+            ConsignmentForm form, Map<UUID, ConsignmentForm> ancestors) {
+        ConsignmentForm previous = ancestors.get(resubmittedFromId(form));
+        if (previous == null) return null;
+        return ModeratorConsignmentFormResponse.ResubmittedFromInfo.builder()
+                .id(previous.getId())
+                .formNo(previous.getFormNo())
+                .rejectReason(previous.getRejectReason())
+                .rejectedAt(previous.getRejectedAt())
+                .build();
+    }
+
+    private int countRejectedAncestors(ConsignmentForm form, Map<UUID, ConsignmentForm> ancestors) {
+        int rejected = 0;
+        Set<UUID> visited = new HashSet<>();
+        UUID ancestorId = resubmittedFromId(form);
+        while (ancestorId != null && visited.add(ancestorId)) {
+            ConsignmentForm ancestor = ancestors.get(ancestorId);
+            if (ancestor == null) break;
+            if (ancestor.getStatus() == ConsignmentFormStatus.REJECTED) rejected++;
+            ancestorId = resubmittedFromId(ancestor);
+        }
+        return rejected;
     }
 
     private void fillDetail(ModeratorConsignmentFormResponse response, ConsignmentForm form,

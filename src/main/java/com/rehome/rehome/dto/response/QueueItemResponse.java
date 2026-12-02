@@ -29,6 +29,7 @@ public class QueueItemResponse {
     private String refId;
     private String itemName;
     private String refCode;
+    private boolean resubmitted;
     private String claimedBy;
     private Instant claimedAt;
     private Instant createdAt;
@@ -124,6 +125,8 @@ public class QueueItemResponse {
         response.setTargetName(form.getProductName());
         response.setItemName(form.getProductName());
         response.setRefCode(form.getFormNo());
+        response.setResubmitted(q.getType() == QueueType.FORM_REVIEW
+                && form.getResubmittedFromForm() != null);
         response.setSubjectSubtitle(memberName != null ? memberName : form.getFormNo());
         return response;
     }

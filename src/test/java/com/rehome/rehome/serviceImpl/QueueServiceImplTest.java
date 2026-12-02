@@ -85,6 +85,7 @@ class QueueServiceImplTest {
     @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
     void enqueueNewNotifiesOnlyWarehouseModeratorsWithCorrectTarget(QueueType type) {
         UUID ref = UUID.randomUUID();
+        useRealResponseFromForEnqueue();
         when(queueItemRepository.save(any(QueueItem.class))).thenAnswer(inv -> inv.getArgument(0));
         when(accountRepository.findByRoleAndWarehouse_Id(com.rehome.rehome.entity.enums.Role.MODERATOR, warehouseId))
                 .thenReturn(List.of(moderator));
@@ -116,12 +117,14 @@ class QueueServiceImplTest {
             case RECONSIGN_COUNTER -> "Phản hồi đề xuất giá ký gửi lại";
         };
         verify(businessNotifications).send(eq(moderator), eq(com.rehome.rehome.entity.enums.NotificationType.QUEUE_TASK),
-                anyString(), eq(expectedTask), eq(expected), eq(ref), eq(warehouseId));
+                anyString(), eq(expectedTask + " · " + ref + " · " + type.name()),
+                eq(expected), eq(ref), eq(warehouseId));
         verify(accountRepository, never()).findByRole(any());
     }
 
     @Test void enqueueGlobalNotifiesAllModeratorsButExistingItemDoesNotNotifyAgain() {
         UUID ref = UUID.randomUUID();
+        useRealResponseFromForEnqueue();
         var item = QueueItem.builder().type(QueueType.ORG_VERIFICATION).refId(ref.toString()).build();
         when(queueItemRepository.findByTypeAndRefId(QueueType.ORG_VERIFICATION, ref.toString()))
                 .thenReturn(Optional.empty(), Optional.of(item));
@@ -173,6 +176,11 @@ class QueueServiceImplTest {
         when(moderator.getWarehouse()).thenReturn(warehouse);
 
         responses = mockStatic(QueueItemResponse.class);
+    }
+
+    private void useRealResponseFromForEnqueue() {
+        responses.when(QueueItemResponse::builder).thenCallRealMethod();
+        responses.when(() -> QueueItemResponse.from(any(QueueItem.class))).thenCallRealMethod();
     }
 
     @Test

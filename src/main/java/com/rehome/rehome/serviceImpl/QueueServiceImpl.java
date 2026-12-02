@@ -595,12 +595,13 @@ public class QueueServiceImpl implements QueueService {
                 .orElseGet(() -> {
                     QueueItem created = queueItemRepository.save(
                             QueueItem.builder().type(type).refId(refId).warehouse(warehouse).build());
-                    notifyModerators(type, refId, warehouse);
+                    notifyModerators(type, created, warehouse);
                     return created;
                 });
     }
 
-    private void notifyModerators(QueueType type, String refId, Warehouse warehouse) {
+    private void notifyModerators(QueueType type, QueueItem queueItem, Warehouse warehouse) {
+        String refId = queueItem.getRefId();
         UUID targetId = parseUuid(refId);
         if (targetId == null) return;
         NotificationTargetType target = switch (type) {
@@ -632,9 +633,14 @@ public class QueueServiceImpl implements QueueService {
         List<Account> moderators = warehouse == null
                 ? accountRepository.findByRole(Role.MODERATOR)
                 : accountRepository.findByRoleAndWarehouse_Id(Role.MODERATOR, warehouse.getId());
+        if (moderators.isEmpty()) return;
+        QueueItemResponse details = toResponses(List.of(queueItem)).get(0);
+        String message = java.util.stream.Stream.of(task, details.getRefCode(), details.getItemName())
+                .filter(value -> value != null && !value.isBlank())
+                .collect(java.util.stream.Collectors.joining(" · "));
         for (Account moderator : moderators) {
             businessNotifications.send(moderator, NotificationType.QUEUE_TASK, "Có việc mới cần xử lý",
-                    task, target, targetId, warehouse == null ? null : warehouse.getId());
+                    message, target, targetId, warehouse == null ? null : warehouse.getId());
         }
     }
 

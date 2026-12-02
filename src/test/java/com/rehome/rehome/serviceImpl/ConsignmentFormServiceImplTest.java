@@ -1326,11 +1326,29 @@ class ConsignmentFormServiceImplTest {
         }
 
         @Test
-        void returnOnsite_notInspecting() {
-            ConsignmentForm f = givenWarehouseForm(ConsignmentFormStatus.APPROVED);
+        void returnOnsite_notApprovedOrInspecting() {
+            ConsignmentForm f = givenWarehouseForm(ConsignmentFormStatus.PENDING);
 
             assertAppError(() -> service.returnOnsite(f.getId(), onsiteReq("x"), moderator()),
                     ErrorCode.CONSIGNMENT_FORM_NOT_INSPECTING);
+        }
+
+        @Test
+        void returnOnsite_approved_returnsWithoutInspectionQueue() {
+            ConsignmentForm f = givenWarehouseForm(ConsignmentFormStatus.APPROVED);
+            Account mod = moderator();
+
+            ConsignmentFormStatusResponse res = service.returnOnsite(f.getId(), onsiteReq("  Hàng hỏng  "), mod);
+
+            assertThat(f.getStatus()).isEqualTo(ConsignmentFormStatus.REJECTED);
+            assertThat(f.getRejectReason()).isEqualTo("Hàng hỏng");
+            assertThat(f.getRejectStage()).isEqualTo(com.rehome.rehome.entity.enums.ConsignmentFormRejectStage.COUNTER);
+            assertThat(f.getRejectedAt()).isNotNull();
+            assertThat(res).hasFieldOrPropertyWithValue("status", ConsignmentFormStatus.REJECTED);
+            verify(queueService, never()).requireNotClaimedByOther(
+                    QueueType.INSPECTION, f.getId().toString(), mod);
+            verify(queueService, never()).dequeue(QueueType.INSPECTION, f.getId().toString());
+            verify(consignmentFormRepository).save(f);
         }
 
         @Test

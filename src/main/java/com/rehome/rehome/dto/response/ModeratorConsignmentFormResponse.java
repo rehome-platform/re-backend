@@ -32,6 +32,8 @@ public class ModeratorConsignmentFormResponse {
     private LocalDate bringInDeadline;
     private Instant createdAt;
     private String warehouseName;
+    private ResubmittedFromInfo resubmittedFrom;
+    private int resubmitCount;
 
     private MemberInfo member;
     private ModeratorInfo moderator;
@@ -65,6 +67,14 @@ public class ModeratorConsignmentFormResponse {
     private ProductInfo product;
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private ConsignmentConfigInfo consignmentConfig;
+
+    @Data @Builder @NoArgsConstructor @AllArgsConstructor
+    public static class ResubmittedFromInfo {
+        private UUID id;
+        private String formNo;
+        private String rejectReason;
+        private Instant rejectedAt;
+    }
 
     @Data @Builder @NoArgsConstructor @AllArgsConstructor
     public static class MemberInfo {

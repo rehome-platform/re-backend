@@ -2,6 +2,7 @@ package com.rehome.rehome.entity.marketplace;
 
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.ConsignmentFormStatus;
+import com.rehome.rehome.entity.enums.ConsignmentFormRejectStage;
 import com.rehome.rehome.entity.enums.ProductCondition;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -32,6 +33,10 @@ public class ConsignmentForm {
     @JoinColumn(name = "warehouse_id", nullable = true)
     private Warehouse warehouse;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "resubmitted_from_form_id", foreignKey = @ForeignKey(name = "fk_consignment_forms_resubmitted_from"))
+    private ConsignmentForm resubmittedFromForm;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "category_id", nullable = false)
     private Category category;
@@ -57,6 +62,13 @@ public class ConsignmentForm {
 
     @Column(name = "reject_reason", nullable = true, columnDefinition = "text")
     private String rejectReason;
+
+    @Column(name = "rejected_at", nullable = true)
+    private Instant rejectedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "reject_stage", length = 20)
+    private ConsignmentFormRejectStage rejectStage;
 
     @Column(name = "bring_in_deadline", nullable = true)
     private LocalDate bringInDeadline;

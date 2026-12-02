@@ -3099,3 +3099,12 @@ SELECT setval('product_sku_seq',
 -- mua, member2 là người ký gửi. Mã LOCAL-DEMO không in được nhãn thật; dùng ca
 -- AWAITING_PAYMENT hoặc PAID để thử tạo vận đơn sandbox rồi in.
 -- Số dư ví/quỹ và mã bút toán được tính lại ở bước tổng hợp hiện có sau các ca này.
+
+-- B44: Seeded stock items already have printed labels, so demo seed data does not
+-- occupy the moderator's label-print queue ahead of newly received inventory.
+UPDATE products p
+SET label_printed_at = COALESCE(p.label_printed_at, now()),
+    label_printed_by = COALESCE(p.label_printed_by, r.moderator_id)
+FROM consignment_receipts r
+WHERE p.consignment_receipt_id = r.id
+  AND p.status IN ('ON_SALE', 'RESERVED', 'WAREHOUSE');

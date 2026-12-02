@@ -43,6 +43,8 @@ public enum ErrorCode {
     CONSIGNMENT_RECEIPT_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy form đã duyệt."),
     CONSIGNMENT_FORM_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy form ký gửi."),
     CONSIGNMENT_FORM_FORBIDDEN(HttpStatus.FORBIDDEN, "Bạn không có quyền xem form này."),
+    INVALID_RESUBMITTED_FORM(HttpStatus.BAD_REQUEST,
+            "Form gửi lại phải thuộc về bạn và ở trạng thái REJECTED hoặc EXPIRED."),
     NOT_MEMBER_ACCOUNT(HttpStatus.FORBIDDEN, "Chỉ tài khoản member mới coi được danh sách ký gửi."),
     CONSIGNMENT_RECEIPT_ALREADY_CONFIRMED(HttpStatus.CONFLICT, "Phiếu này đã được xác nhận."),
     RECEIPT_PDF_GENERATION_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file PDF phiếu ký gửi."),

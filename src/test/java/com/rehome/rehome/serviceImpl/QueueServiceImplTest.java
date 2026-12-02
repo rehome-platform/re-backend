@@ -85,6 +85,7 @@ class QueueServiceImplTest {
     @org.junit.jupiter.params.provider.EnumSource(QueueType.class)
     void enqueueNewNotifiesOnlyWarehouseModeratorsWithCorrectTarget(QueueType type) {
         UUID ref = UUID.randomUUID();
+        useRealResponseFromForEnqueue();
         when(queueItemRepository.save(any(QueueItem.class))).thenAnswer(inv -> inv.getArgument(0));
         when(accountRepository.findByRoleAndWarehouse_Id(com.rehome.rehome.entity.enums.Role.MODERATOR, warehouseId))
                 .thenReturn(List.of(moderator));
@@ -123,6 +124,7 @@ class QueueServiceImplTest {
 
     @Test void enqueueGlobalNotifiesAllModeratorsButExistingItemDoesNotNotifyAgain() {
         UUID ref = UUID.randomUUID();
+        useRealResponseFromForEnqueue();
         var item = QueueItem.builder().type(QueueType.ORG_VERIFICATION).refId(ref.toString()).build();
         when(queueItemRepository.findByTypeAndRefId(QueueType.ORG_VERIFICATION, ref.toString()))
                 .thenReturn(Optional.empty(), Optional.of(item));
@@ -174,6 +176,9 @@ class QueueServiceImplTest {
         when(moderator.getWarehouse()).thenReturn(warehouse);
 
         responses = mockStatic(QueueItemResponse.class);
+    }
+
+    private void useRealResponseFromForEnqueue() {
         responses.when(QueueItemResponse::builder).thenCallRealMethod();
         responses.when(() -> QueueItemResponse.from(any(QueueItem.class))).thenCallRealMethod();
     }

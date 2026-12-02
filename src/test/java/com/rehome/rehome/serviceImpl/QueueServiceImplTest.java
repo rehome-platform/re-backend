@@ -116,7 +116,8 @@ class QueueServiceImplTest {
             case RECONSIGN_COUNTER -> "Phản hồi đề xuất giá ký gửi lại";
         };
         verify(businessNotifications).send(eq(moderator), eq(com.rehome.rehome.entity.enums.NotificationType.QUEUE_TASK),
-                anyString(), eq(expectedTask), eq(expected), eq(ref), eq(warehouseId));
+                anyString(), eq(expectedTask + " · " + ref + " · " + type.name()),
+                eq(expected), eq(ref), eq(warehouseId));
         verify(accountRepository, never()).findByRole(any());
     }
 
@@ -173,6 +174,8 @@ class QueueServiceImplTest {
         when(moderator.getWarehouse()).thenReturn(warehouse);
 
         responses = mockStatic(QueueItemResponse.class);
+        responses.when(QueueItemResponse::builder).thenCallRealMethod();
+        responses.when(() -> QueueItemResponse.from(any(QueueItem.class))).thenCallRealMethod();
     }
 
     @Test

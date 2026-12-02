@@ -2,7 +2,6 @@ package com.rehome.rehome.controller;
 
 import com.rehome.rehome.client.GeminiProductImageClient;
 import com.rehome.rehome.client.GeminiProductImageClient.ImageKind;
-import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.exception.GlobalExceptionHandler;
 import com.rehome.rehome.service.FileStorageService;
@@ -46,7 +45,7 @@ class ProductImageUploadTest {
         when(gemini.classify(any(), eq("image/jpeg"))).thenReturn(kind);
         when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/shirt.jpg");
 
-        mvc.perform(multipart("/uploads").file(image("file", "shirt.jpg")).param("folder", "PRODUCTS"))
+        mvc.perform(multipart("/uploads/products").file(image("file", "shirt.jpg")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.isSuccess").value(true))
                 .andExpect(jsonPath("$.result.url").value("https://cdn.test/shirt.jpg"))
                 .andExpect(jsonPath("$.result.originalFileName").value("shirt.jpg"))
@@ -58,7 +57,7 @@ class ProductImageUploadTest {
     void nonClothingReturnsSpecific400CodeWithoutStoringFile() throws Exception {
         when(gemini.classify(any(), anyString())).thenReturn(ImageKind.OTHER);
 
-        mvc.perform(multipart("/uploads").file(image("file", "bicycle.jpg")).param("folder", "PRODUCTS"))
+        mvc.perform(multipart("/uploads/products").file(image("file", "bicycle.jpg")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.isSuccess").value(false))
                 .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_NOT_CLOTHING"))
                 .andExpect(jsonPath("$.message").value(ErrorCode.PRODUCT_IMAGE_NOT_CLOTHING.getDefaultMessage()));
@@ -66,15 +65,15 @@ class ProductImageUploadTest {
     }
 
     @Test
-    void batchProviderFailureBlocksTheUnclassifiedImage() throws Exception {
-        when(gemini.classify(any(), anyString())).thenReturn(ImageKind.TOP)
-                .thenThrow(new AppException(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
+    void legacyUploadStoresProductImageWithoutCallingClothingClassifier() throws Exception {
+        when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/keyboard.jpg");
 
-        mvc.perform(multipart("/uploads/batch").file(image("files", "first.jpg"))
-                        .file(image("files", "second.jpg")).param("folder", "PRODUCTS"))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"));
-        verifyNoInteractions(storage);
+        mvc.perform(multipart("/uploads").file(image("file", "keyboard.jpg")).param("folder", "PRODUCTS"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.url").value("https://cdn.test/keyboard.jpg"));
+
+        verifyNoInteractions(gemini);
+        verify(storage).store(endsWith(".jpg"), any(), eq("image/jpeg"));
     }
 
     @Test
@@ -84,7 +83,7 @@ class ProductImageUploadTest {
         mvc = MockMvcBuilders.standaloneSetup(new FileUploadController(service))
                 .setControllerAdvice(new GlobalExceptionHandler()).build();
 
-        mvc.perform(multipart("/uploads").file(image("file", "dress.jpg")).param("folder", "PRODUCTS"))
+        mvc.perform(multipart("/uploads/products").file(image("file", "dress.jpg")))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("PRODUCT_IMAGE_VALIDATION_UNAVAILABLE"));
         verifyNoInteractions(gemini);
@@ -97,7 +96,7 @@ class ProductImageUploadTest {
         when(gemini.classify(any(), anyString())).thenReturn(ImageKind.BOTTOM);
         when(storage.store(anyString(), any(), eq("image/jpeg"))).thenReturn("https://cdn.test/person.jpg");
 
-        mvc.perform(multipart("/uploads").file(original).param("folder", "PRODUCTS"))
+        mvc.perform(multipart("/uploads/products").file(original))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.result.url").value("https://cdn.test/person.jpg"))
                 .andExpect(jsonPath("$.result.contentType").value("image/jpeg"))

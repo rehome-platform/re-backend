@@ -41,6 +41,10 @@ public interface QueueItemRepository extends JpaRepository<QueueItem, String> {
 
     Optional<QueueItem> findByTypeAndRefId(QueueType type, String refId);
 
+    @Query("select q from QueueItem q left join fetch q.claimedBy "
+            + "where q.type = :type and q.refId in :refIds")
+    List<QueueItem> findByTypeAndRefIdIn(@Param("type") QueueType type, @Param("refIds") Collection<String> refIds);
+
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select q from QueueItem q left join fetch q.claimedBy where q.type = :type and q.refId = :refId")
     Optional<QueueItem> findByTypeAndRefIdForUpdate(@Param("type") QueueType type, @Param("refId") String refId);

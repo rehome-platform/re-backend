@@ -359,6 +359,37 @@ class CounterServiceImplTest {
     }
 
     @Test
+    @DisplayName("lookup: chỉ đếm món còn ON_SALE, RESERVED hoặc WAREHOUSE")
+    void lookup_activeConsignments_excludesInactiveProducts() {
+        when(memberProfileRepository.findByMemberCode("MB-000123"))
+                .thenReturn(Optional.of(profile(memberId, "MB-000123")));
+        List<ProductStatus> statuses = List.of(ProductStatus.ON_SALE, ProductStatus.RESERVED,
+                ProductStatus.WAREHOUSE, ProductStatus.SOLD, ProductStatus.WITHDRAWN,
+                ProductStatus.UNCLAIMED, ProductStatus.DONATED);
+        List<ConsignmentForm> forms = new java.util.ArrayList<>();
+        List<com.rehome.rehome.repository.ProductRepository.FormProductStatus> productStatuses = new java.util.ArrayList<>();
+        for (int i = 0; i < statuses.size(); i++) {
+            ConsignmentForm form = ConsignmentForm.builder().id(UUID.randomUUID()).member(member)
+                    .formNo("KG-" + i).productName("Item " + i).status(ConsignmentFormStatus.INSPECTING).build();
+            forms.add(form);
+            var productStatus = org.mockito.Mockito.mock(
+                    com.rehome.rehome.repository.ProductRepository.FormProductStatus.class);
+            when(productStatus.getFormId()).thenReturn(form.getId());
+            when(productStatus.getProductStatus()).thenReturn(statuses.get(i));
+            productStatuses.add(productStatus);
+        }
+        when(consignmentFormRepository.findByMember_IdInAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
+                eq(List.of(memberId)), eq(warehouseId), any())).thenReturn(forms);
+        when(productRepository.findStatusesByFormIds(any())).thenReturn(productStatuses);
+
+        List<MemberLookupItemResponse.ActiveConsignmentItem> items = service.lookup(moderatorWithWarehouse,
+                lookupRequest("MB-000123", null, null)).get(0).getActiveConsignments();
+
+        assertThat(items).extracting(MemberLookupItemResponse.ActiveConsignmentItem::getProductName)
+                .containsExactly("Item 0", "Item 1", "Item 2");
+    }
+
+    @Test
     @DisplayName("lookup: input được trim trước khi tra")
     void lookup_inputIsTrimmed() {
         when(memberProfileRepository.findByAccount_Phone("0912345678"))

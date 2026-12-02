@@ -82,9 +82,9 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
                         ? 0 : receipt.getFreeWithdrawalWindowDays();
                 Instant freeWithdrawalDeadline = now.plus(freeWithdrawalDays, ChronoUnit.DAYS);
                 businessNotifications.product(product, NotificationType.TERM_EXPIRY,
-                        "Da sang ky ky gui " + nextTerm,
-                        "Ky moi ap dung hoa hong " + commissionRate.multiply(BigDecimal.valueOf(100))
-                                .stripTrailingZeros().toPlainString() + "%. Han rut mien phi den "
+                        "Đã sang kỳ ký gửi " + nextTerm,
+                        "Kỳ mới áp dụng hoa hồng " + commissionRate.multiply(BigDecimal.valueOf(100))
+                                .stripTrailingZeros().toPlainString() + "%. Hạn rút miễn phí đến "
                                 + NotificationFormatting.deadline(freeWithdrawalDeadline) + ".");
 
                 log.info(">>>> Sang ky moi: productId={}, currentTerm={}", product.getId(), nextTerm);
@@ -139,8 +139,8 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
             productRepository.save(product);
 
             businessNotifications.product(product, NotificationType.TERM_EXPIRY,
-                    "San pham da chuyen thanh vo thua nhan",
-                    "Ban da qua han chon nhan lai hoac ky gui tiep. San pham da chuyen thanh vo thua nhan.");
+                    "Sản phẩm đã chuyển thành vô thừa nhận",
+                    "Bạn đã quá hạn chọn nhận lại hoặc ký gửi tiếp. Sản phẩm đã chuyển thành vô thừa nhận.");
             log.info(">>>> Het han quyet dinh cuoi ky, danh dau vo thua nhan: decisionId={}, productId={}",
                     decision.getId(), product.getId());
         }

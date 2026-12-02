@@ -4,7 +4,6 @@ import com.rehome.rehome.dto.response.ApiResponse;
 import com.rehome.rehome.dto.response.UploadedFileResponse;
 import com.rehome.rehome.entity.enums.UploadFolder;
 import com.rehome.rehome.service.FileUploadService;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,25 +22,24 @@ public class FileUploadController {
 
     private final FileUploadService fileUploadService;
 
+    /** Legacy upload: validates file type/size/content, but does not classify clothing. */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<UploadedFileResponse>> upload(
+    @io.swagger.v3.oas.annotations.Operation(summary = "Upload file without product clothing validation")
+    public ResponseEntity<ApiResponse<UploadedFileResponse>> uploadLegacy(
             @RequestPart("file") MultipartFile file,
             @RequestParam("folder") UploadFolder folder) {
-
-        UploadedFileResponse uploaded = fileUploadService.upload(file, folder);
-
+        UploadedFileResponse uploaded = fileUploadService.uploadWithoutProductImageValidation(file, folder);
         return ResponseEntity.ok(ApiResponse.success(uploaded, "Đã tải file lên"));
     }
 
-    @PostMapping(value = "/batch", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    /** Product upload: always stores under PRODUCTS and requires a clothing verdict. */
+    @PostMapping(value = "/products", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<ApiResponse<List<UploadedFileResponse>>> uploadBatch(
-            @RequestPart("files") List<MultipartFile> files,
-            @RequestParam("folder") UploadFolder folder) {
-
-        List<UploadedFileResponse> uploaded = fileUploadService.uploadAll(files, folder);
-
-        return ResponseEntity.ok(ApiResponse.success(uploaded, "Đã tải " + uploaded.size() + " file lên"));
+    @io.swagger.v3.oas.annotations.Operation(summary = "Upload product photo after clothing classification")
+    public ResponseEntity<ApiResponse<UploadedFileResponse>> uploadProductImage(
+            @RequestPart("file") MultipartFile file) {
+        UploadedFileResponse uploaded = fileUploadService.upload(file, UploadFolder.PRODUCTS);
+        return ResponseEntity.ok(ApiResponse.success(uploaded, "Đã tải ảnh sản phẩm lên"));
     }
 }

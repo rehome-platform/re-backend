@@ -91,6 +91,8 @@ public class ConsignmentFormMapper {
                 .warehouseName(form.getWarehouse() != null ? form.getWarehouse().getName() : null)
                 .bringInDeadline(form.getBringInDeadline())
                 .rejectReason(form.getRejectReason())
+                .rejectStage(form.getRejectStage())
+                .rejectedAt(form.getRejectedAt())
                 .createdAt(form.getCreatedAt())
                 .receiptId(latestReceipt != null ? latestReceipt.getId() : null)
                 .receiptConfirmed(latestReceipt != null && latestReceipt.getConfirmedAt() != null)
@@ -118,6 +120,8 @@ public class ConsignmentFormMapper {
                         .address(w.getAddress()).openingHours(w.getOpeningHours())
                         .build())
                 .rejectReason(form.getRejectReason())
+                .rejectStage(form.getRejectStage())
+                .rejectedAt(form.getRejectedAt())
                 .bringInDeadline(form.getBringInDeadline())
                 .createdAt(form.getCreatedAt())
                 .build();

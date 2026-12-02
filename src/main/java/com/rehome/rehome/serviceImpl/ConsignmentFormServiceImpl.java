@@ -13,6 +13,7 @@ import com.rehome.rehome.dto.request.ReturnOnsiteRequest;
 import com.rehome.rehome.dto.response.*;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.ConsignmentFormStatus;
+import com.rehome.rehome.entity.enums.ConsignmentFormRejectStage;
 import com.rehome.rehome.entity.enums.Role;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.service.QueueService;
@@ -36,6 +37,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -80,6 +82,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         }
 
         validateCreateContent(request);
+        ConsignmentForm resubmittedFrom = resolveResubmittedFrom(request.getResubmittedFromFormId(), account);
 
         lockMember(account);
         if (pendingCount(account) >= maxPendingForms(account)) {
@@ -87,6 +90,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         }
 
         ConsignmentForm cf = consignmentFormMapper.toEntity(request);
+        cf.setResubmittedFromForm(resubmittedFrom);
 
         cf.setCategory(categoryRepository.findById(request.getCategoryId())
                 .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND)));
@@ -209,8 +213,10 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
             throw new AppException(ErrorCode.NOT_MEMBER_CREATE_FORM);
         }
         validateDraftContent(request);
+        ConsignmentForm resubmittedFrom = resolveResubmittedFrom(request.getResubmittedFromFormId(), account);
 
         ConsignmentForm cf = consignmentFormMapper.toEntity(request);
+        cf.setResubmittedFromForm(resubmittedFrom);
         cf.setStatus(ConsignmentFormStatus.DRAFT);
         cf.setCategory(categoryRepository.findById(request.getCategoryId())
                 .orElseThrow(() -> new AppException(ErrorCode.CATEGORY_NOT_FOUND)));
@@ -232,6 +238,9 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         }
         ConsignmentForm form = loadOwnDraftForUpdate(id, account);
         validateDraftContent(request);
+        if (request.getResubmittedFromFormId() != null) {
+            form.setResubmittedFromForm(resolveResubmittedFrom(request.getResubmittedFromFormId(), account));
+        }
 
         consignmentFormMapper.applyUpdate(form, request);
 
@@ -389,6 +398,8 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         }
 
         form.setStatus(ConsignmentFormStatus.REJECTED);
+        form.setRejectedAt(Instant.now());
+        form.setRejectStage(ConsignmentFormRejectStage.REVIEW);
         queueService.dequeue(QueueType.FORM_REVIEW, form.getId().toString());
         form.setRejectReason(request.getReason().trim());
         form.setBringInDeadline(null);
@@ -405,14 +416,23 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         ConsignmentForm form = consignmentFormRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_FOUND));
         assertModeratorOwnsWarehouse(moderator, form);
-        queueService.requireNotClaimedByOther(QueueType.INSPECTION, form.getId().toString(), moderator);
 
-        if (form.getStatus() != ConsignmentFormStatus.INSPECTING) {
+        if (form.getStatus() != ConsignmentFormStatus.APPROVED
+                && form.getStatus() != ConsignmentFormStatus.INSPECTING) {
             throw new AppException(ErrorCode.CONSIGNMENT_FORM_NOT_INSPECTING);
         }
 
+        boolean inspectionWasStarted = form.getStatus() == ConsignmentFormStatus.INSPECTING;
+        if (inspectionWasStarted) {
+            queueService.requireNotClaimedByOther(QueueType.INSPECTION, form.getId().toString(), moderator);
+        }
+
         form.setStatus(ConsignmentFormStatus.REJECTED);
-        queueService.dequeue(QueueType.INSPECTION, form.getId().toString());
+        form.setRejectedAt(Instant.now());
+        form.setRejectStage(ConsignmentFormRejectStage.COUNTER);
+        if (inspectionWasStarted) {
+            queueService.dequeue(QueueType.INSPECTION, form.getId().toString());
+        }
         form.setRejectReason(request.getReason().trim());
         form.setBringInDeadline(null);
 
@@ -495,6 +515,20 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         if (request.getPhotoUrls() == null || request.getPhotoUrls().isEmpty()) {
             throw new AppException(ErrorCode.PHOTOS_REQUIRED);
         }
+    }
+
+    private ConsignmentForm resolveResubmittedFrom(UUID previousFormId, Account member) {
+        if (previousFormId == null) return null;
+
+        ConsignmentForm previous = consignmentFormRepository.findById(previousFormId).orElse(null);
+        if (previous == null
+                || previous.getMember() == null
+                || !previous.getMember().getId().equals(member.getId())
+                || (previous.getStatus() != ConsignmentFormStatus.REJECTED
+                && previous.getStatus() != ConsignmentFormStatus.EXPIRED)) {
+            throw new AppException(ErrorCode.INVALID_RESUBMITTED_FORM);
+        }
+        return previous;
     }
 
     private void validateDraftContent(ConsignmentFormRequest request) {

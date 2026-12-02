@@ -168,6 +168,8 @@ WHERE p.warehouse.id = :warehouseId
     int clearFeaturedByMemberId(@Param("memberId") UUID memberId);
 
     @Query("select count(p) from Product p where p.member.id = :memberId "
-            + "and p.featuredUntil is not null and p.featuredUntil > :now")
+            + "and p.featuredUntil is not null and p.featuredUntil > :now "
+            + "and p.status in (com.rehome.rehome.entity.enums.ProductStatus.ON_SALE, "
+            + "com.rehome.rehome.entity.enums.ProductStatus.RESERVED)")
     long countFeaturedByMemberId(@Param("memberId") UUID memberId, @Param("now") Instant now);
 }

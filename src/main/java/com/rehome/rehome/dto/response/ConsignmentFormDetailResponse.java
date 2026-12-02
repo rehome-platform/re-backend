@@ -1,6 +1,7 @@
 package com.rehome.rehome.dto.response;
 
 import com.rehome.rehome.entity.enums.ConsignmentFormStatus;
+import com.rehome.rehome.entity.enums.ConsignmentFormRejectStage;
 import com.rehome.rehome.entity.enums.ProductCondition;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -31,6 +32,8 @@ public class ConsignmentFormDetailResponse {
     private String brandName;
     private WarehouseInfo warehouse;
     private String rejectReason;
+    private ConsignmentFormRejectStage rejectStage;
+    private Instant rejectedAt;
     private LocalDate bringInDeadline;
     private Instant createdAt;
     private UUID receiptId;

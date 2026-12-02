@@ -28,6 +28,9 @@ public class PendingReConsignResponse {
     private Instant proposalDeadline;
     private UUID newReceiptId;
     private List<NegotiationHistoryItem> negotiationHistory;
+    private String queueItemId;
+    private String claimedBy;
+    private String claimedByName;
 
     private ReConsignStatus reConsignStatus;
     private BigDecimal memberCounterPrice;

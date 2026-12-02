@@ -73,6 +73,8 @@ class EndOfTermReConsignTest {
     @Mock com.rehome.rehome.component.ReceiptClauseRenderer receiptClauseRenderer;
     @Mock com.rehome.rehome.service.QueueService queueService;
     @Mock com.rehome.rehome.repository.AccountRepository accountRepository;
+    @Mock com.rehome.rehome.repository.QueueItemRepository queueItemRepository;
+    @Mock com.rehome.rehome.repository.ModeratorProfileRepository moderatorProfileRepository;
     @Mock com.rehome.rehome.service.ContentModerationService contentModerationService;
 
     @InjectMocks EndOfTermDecisionServiceImpl service;

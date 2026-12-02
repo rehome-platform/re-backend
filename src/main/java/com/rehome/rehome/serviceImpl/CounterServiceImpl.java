@@ -9,21 +9,16 @@ import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.auth.MemberProfile;
 import com.rehome.rehome.entity.counter.CounterIdentityConfirmation;
 import com.rehome.rehome.entity.enums.*;
-import com.rehome.rehome.entity.marketplace.DegradedItemCase;
-import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
-import com.rehome.rehome.entity.marketplace.ItemWithdrawalRequest;
-import com.rehome.rehome.entity.marketplace.OrderItem;
-import com.rehome.rehome.entity.marketplace.Product;
-import com.rehome.rehome.entity.marketplace.ReturnRequest;
+import com.rehome.rehome.entity.marketplace.*;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.exception.ForbiddenException;
-import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.repository.*;
 import com.rehome.rehome.service.CounterService;
 import com.rehome.rehome.service.QueueService;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -34,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,6 +54,9 @@ public class CounterServiceImpl implements CounterService {
     private final AuditLogRepository auditLogRepository;
     private final com.rehome.rehome.component.AuditLogger auditLogger;
     private final QueueService queueService;
+
+    @Value("${app.end-of-term.take-back-pickup-deadline-days:30}")
+    private long takeBackPickupDeadlineDays;
 
     private static final List<ConsignmentFormStatus> OPEN_FORM_STATUSES =
             List.of(ConsignmentFormStatus.PENDING, ConsignmentFormStatus.APPROVED, ConsignmentFormStatus.INSPECTING);
@@ -295,10 +294,25 @@ public class CounterServiceImpl implements CounterService {
 
     private Map<UUID, List<MemberLookupItemResponse.ActiveConsignmentItem>> loadActiveConsignments(
             Collection<UUID> accountIds, UUID warehouseId) {
-        return consignmentFormRepository
+        List<ConsignmentForm> forms = consignmentFormRepository
                 .findByMember_IdInAndWarehouse_IdAndStatusInOrderByCreatedAtAsc(
-                        accountIds, warehouseId, ACTIVE_CONSIGNMENT_STATUSES)
-                .stream()
+                        accountIds, warehouseId, ACTIVE_CONSIGNMENT_STATUSES);
+        if (forms.isEmpty()) return Map.of();
+
+        List<UUID> formIds = forms.stream().map(ConsignmentForm::getId).toList();
+        Set<UUID> formsWithProducts = new java.util.HashSet<>();
+        Set<UUID> formsWithActiveProducts = new java.util.HashSet<>();
+        Set<ProductStatus> activeProductStatuses = Set.of(
+                ProductStatus.ON_SALE, ProductStatus.RESERVED, ProductStatus.WAREHOUSE);
+        productRepository.findStatusesByFormIds(formIds).forEach(p -> {
+            formsWithProducts.add(p.getFormId());
+            if (activeProductStatuses.contains(p.getProductStatus())) {
+                formsWithActiveProducts.add(p.getFormId());
+            }
+        });
+
+        return forms.stream()
+                .filter(f -> !formsWithProducts.contains(f.getId()) || formsWithActiveProducts.contains(f.getId()))
                 .collect(Collectors.groupingBy(f -> f.getMember().getId(),
                         Collectors.mapping(MemberLookupItemResponse.ActiveConsignmentItem::from,
                                 Collectors.toList())));
@@ -385,6 +399,8 @@ public class CounterServiceImpl implements CounterService {
                                 .productId(d.getProduct().getId())
                                 .productName(d.getProduct().getName())
                                 .deadline(d.getDeadline())
+                                .pickupDeadline(d.getDecidedAt() == null ? null
+                                        : d.getDecidedAt().plus(takeBackPickupDeadlineDays, ChronoUnit.DAYS))
                                 .build())
                         .toList();
 

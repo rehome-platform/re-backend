@@ -72,6 +72,7 @@ public class MemberTasksResponse {
         private String productId;
         private String productName;
         private Instant deadline;
+        private Instant pickupDeadline;
     }
 
     @Getter

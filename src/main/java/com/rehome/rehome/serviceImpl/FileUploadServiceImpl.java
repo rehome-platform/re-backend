@@ -52,16 +52,36 @@ public class FileUploadServiceImpl implements FileUploadService {
 
     @Override
     public UploadedFileResponse upload(MultipartFile file, UploadFolder folder) {
+        return upload(file, folder, true);
+    }
+
+    @Override
+    public UploadedFileResponse uploadWithoutProductImageValidation(MultipartFile file, UploadFolder folder) {
+        return upload(file, folder, false);
+    }
+
+    private UploadedFileResponse upload(MultipartFile file, UploadFolder folder, boolean validateProductImage) {
         if (folder == null) {
             throw new AppException(ErrorCode.INVALID_UPLOAD_FOLDER);
         }
         byte[] content = read(file, folder);
-        validateProductImage(content, file, folder);
+        if (validateProductImage) validateProductImage(content, file, folder);
         return store(file, folder, content);
     }
 
     @Override
     public List<UploadedFileResponse> uploadAll(List<MultipartFile> files, UploadFolder folder) {
+        return uploadAll(files, folder, true);
+    }
+
+    @Override
+    public List<UploadedFileResponse> uploadAllWithoutProductImageValidation(
+            List<MultipartFile> files, UploadFolder folder) {
+        return uploadAll(files, folder, false);
+    }
+
+    private List<UploadedFileResponse> uploadAll(
+            List<MultipartFile> files, UploadFolder folder, boolean validateProductImage) {
         if (folder == null) {
             throw new AppException(ErrorCode.INVALID_UPLOAD_FOLDER);
         }
@@ -77,11 +97,13 @@ public class FileUploadServiceImpl implements FileUploadService {
             contents.add(read(file, folder));
         }
 
-        for (int i = 0; i < files.size(); i++) {
-            try {
-                validateProductImage(contents.get(i), files.get(i), folder);
-            } catch (AppException failure) {
-                throw new AppException(failure.getErrorCode(), Map.of("fileIndex", i));
+        if (validateProductImage) {
+            for (int i = 0; i < files.size(); i++) {
+                try {
+                    validateProductImage(contents.get(i), files.get(i), folder);
+                } catch (AppException failure) {
+                    throw new AppException(failure.getErrorCode(), Map.of("fileIndex", i));
+                }
             }
         }
 

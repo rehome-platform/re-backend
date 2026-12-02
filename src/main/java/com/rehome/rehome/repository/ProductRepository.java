@@ -101,6 +101,15 @@ public interface ProductRepository extends JpaRepository<Product, String>, JpaSp
         String getProductId();
     }
 
+    interface FormProductStatus {
+        UUID getFormId();
+        ProductStatus getProductStatus();
+    }
+
+    @Query("select p.consignmentReceipt.consignmentForm.id as formId, p.status as productStatus "
+            + "from Product p where p.consignmentReceipt.consignmentForm.id in :formIds")
+    List<FormProductStatus> findStatusesByFormIds(@Param("formIds") Collection<UUID> formIds);
+
     @Query("""
             select p.consignmentReceipt.consignmentForm.id as formId, min(p.id) as productId
             from Product p

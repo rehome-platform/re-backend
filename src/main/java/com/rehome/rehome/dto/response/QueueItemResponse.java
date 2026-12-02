@@ -27,6 +27,8 @@ public class QueueItemResponse {
     private String id;
     private QueueType type;
     private String refId;
+    private String itemName;
+    private String refCode;
     private String claimedBy;
     private Instant claimedAt;
     private Instant createdAt;
@@ -68,6 +70,7 @@ public class QueueItemResponse {
                 .id(q.getId())
                 .type(q.getType())
                 .refId(q.getRefId())
+                .refCode(q.getRefId())
                 .claimedBy(claimedBy)
                 .claimedAt(q.getClaimedAt())
                 .createdAt(q.getCreatedAt())
@@ -78,6 +81,7 @@ public class QueueItemResponse {
             QueueItem q, Order order, int itemCount, long waitingMinutes) {
         QueueItemResponse response = from(q);
         response.setOrderNo(order.getOrderNo());
+        response.setRefCode(order.getOrderNo());
         response.setStatus(order.getStatus().name());
         response.setRecipientName(order.getShippingRecipientName());
         response.setItemCount(itemCount);
@@ -92,6 +96,7 @@ public class QueueItemResponse {
             QueueItem q, Order order, String sellerName, String buyerName) {
         QueueItemResponse response = from(q);
         response.setOrderNo(order.getOrderNo());
+        response.setRefCode(order.getOrderNo());
         response.setTargetName(order.getOrderNo());
         response.setSubjectSubtitle(sellerName + " / " + buyerName);
         return response;
@@ -103,6 +108,7 @@ public class QueueItemResponse {
         String recipient = returnRequest.getShipBackRecipientName() != null
                 ? returnRequest.getShipBackRecipientName() : buyerName;
         response.setOrderNo(order.getOrderNo());
+        response.setRefCode(order.getOrderNo());
         response.setRecipientName(recipient);
         response.setTargetName(order.getOrderNo());
         response.setSubjectSubtitle(recipient);
@@ -116,6 +122,8 @@ public class QueueItemResponse {
     public static QueueItemResponse fromConsignmentForm(QueueItem q, ConsignmentForm form, String memberName) {
         QueueItemResponse response = from(q);
         response.setTargetName(form.getProductName());
+        response.setItemName(form.getProductName());
+        response.setRefCode(form.getFormNo());
         response.setSubjectSubtitle(memberName != null ? memberName : form.getFormNo());
         return response;
     }
@@ -130,6 +138,7 @@ public class QueueItemResponse {
             String productImageUrl) {
         QueueItemResponse response = from(q);
         response.setTargetName(withdrawal.getProduct().getName());
+        response.setItemName(withdrawal.getProduct().getName());
         response.setSubjectSubtitle(memberName);
         response.setStatus(withdrawal.getStatus().name());
         response.setAccountId(withdrawal.getMember().getId().toString());
@@ -148,6 +157,7 @@ public class QueueItemResponse {
         Campaign campaign = donation.getCampaign();
         response.setSku(donation.getProduct() == null ? null : donation.getProduct().getId());
         response.setTargetName(donation.getProduct() == null ? null : donation.getProduct().getName());
+        response.setItemName(donation.getProduct() == null ? null : donation.getProduct().getName());
         response.setSubjectSubtitle(q.getType() == QueueType.DONATION_PREP && response.getSku() != null
                 ? "Lấy món SKU " + response.getSku() + " khỏi kệ, để vào khu chờ bàn giao"
                 : donation.getDonorName());
@@ -166,6 +176,7 @@ public class QueueItemResponse {
     public static QueueItemResponse fromOrganization(QueueItem q, OrganizationProfile org) {
         QueueItemResponse response = from(q);
         response.setTargetName(org.getDisplayName());
+        response.setItemName(org.getDisplayName());
         response.setSubjectSubtitle(representativeName(org));
         return response;
     }
@@ -180,6 +191,7 @@ public class QueueItemResponse {
         response.setRequestId(request.getId().toString());
         response.setOrgName(request.getOrganization().getDisplayName());
         response.setTargetName(request.getOrganization().getDisplayName());
+        response.setItemName(request.getOrganization().getDisplayName());
         response.setSubjectSubtitle(representativeName(request.getOrganization()));
         response.setStatus(request.getStatus().name());
         response.setFieldChanged(fieldChanged);

@@ -51,6 +51,13 @@ class ProductImageValidatorTest {
                         ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_IMAGE_VALIDATION_UNAVAILABLE));
     }
 
+    @Test void fileSizeAndOtherApplicationErrorsAreNotIgnored() {
+        when(gemini.classify(image, "image/jpeg")).thenThrow(new AppException(ErrorCode.FILE_TOO_LARGE));
+        assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))
+                .isInstanceOfSatisfying(AppException.class,
+                        ex -> assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.FILE_TOO_LARGE));
+    }
+
     @Test void fileSizeApplicationErrorsAreNotIgnored() {
         when(gemini.classify(image, "image/jpeg")).thenThrow(new AppException(ErrorCode.FILE_TOO_LARGE));
         assertThatThrownBy(() -> validator.validate(image, "image/jpeg"))

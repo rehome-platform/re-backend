@@ -191,6 +191,7 @@ class QueueServiceImplTest {
         when(violationReportRepository.findAllById(List.of(reportId))).thenReturn(List.of(report));
         when(campaignRepository.findAllById(List.of(campaignId))).thenReturn(List.of(campaign));
         responses.when(() -> QueueItemResponse.from(queueItem)).thenCallRealMethod();
+        responses.when(QueueItemResponse::builder).thenCallRealMethod();
 
         QueueItemResponse response = service.list("VIOLATION_REPORT", moderator).get(0);
 

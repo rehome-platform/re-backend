@@ -100,7 +100,7 @@ public class ProductServiceImpl implements ProductService {
     private final ProductListCache productListCache;
     private final com.rehome.rehome.service.ProductCatalogReader productCatalogReader;
 
-    @Value("${app.end-of-term.take-back-pickup-deadline-days}")
+    @Value("${app.end-of-term.take-back-pickup-deadline-days:30}")
     private long takeBackPickupDeadlineDays;
 
     private final ShippingFeeQuoteCache shippingFeePreviewCache = new ShippingFeeQuoteCache(Duration.ofMinutes(5));

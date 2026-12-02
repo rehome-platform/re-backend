@@ -55,7 +55,7 @@ public class CounterServiceImpl implements CounterService {
     private final com.rehome.rehome.component.AuditLogger auditLogger;
     private final QueueService queueService;
 
-    @Value("${app.end-of-term.take-back-pickup-deadline-days}")
+    @Value("${app.end-of-term.take-back-pickup-deadline-days:30}")
     private long takeBackPickupDeadlineDays;
 
     private static final List<ConsignmentFormStatus> OPEN_FORM_STATUSES =

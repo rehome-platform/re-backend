@@ -37,6 +37,7 @@ class ConsignmentFormReadAccessTest {
 
 
     @Mock ConsignmentFormRepository consignmentFormRepository;
+    @Mock ProductRepository productRepository;
     @Mock CategoryRepository categoryRepository;
     @Mock BrandRepository brandRepository;
     @Mock WarehouseRepository warehouseRepository;

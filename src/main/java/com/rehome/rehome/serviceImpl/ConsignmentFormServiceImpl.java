@@ -382,6 +382,7 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
         form.setStatus(ConsignmentFormStatus.INSPECTING);
         consignmentFormRepository.save(form);
         queueService.enqueue(QueueType.INSPECTION, form.getId().toString(), form.getWarehouse());
+        queueService.claimForModeratorIfFree(QueueType.INSPECTION, form.getId().toString(), moderator);
         logForm(moderator, form, "START_INSPECTION", "STARTED");
     }
 
@@ -582,6 +583,10 @@ public class ConsignmentFormServiceImpl implements ConsignmentFormService {
                 photoRepository.findByForm_IdOrderByDisplayOrderAscIdAsc(form.getId()));
 
         ConsignmentFormDetailResponse response = consignmentFormMapper.toDetail(form, photoUrls);
+
+        productRepository.findProductIdsByFormIds(List.of(form.getId())).stream()
+                .findFirst()
+                .ifPresent(product -> response.setProductId(product.getProductId()));
 
         consignmentReceiptRepository.findByConsignmentForm_Id(form.getId()).ifPresent(cr -> {
             response.setReceiptId(cr.getId());

@@ -21,6 +21,8 @@ public class ConsignmentFormDetailResponse {
     private String formNo;
     private ConsignmentFormStatus status;
     private String productName;
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    private String productId;
     private String description;
     private BigDecimal desiredPrice;
     private String size;

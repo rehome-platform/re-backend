@@ -6,12 +6,14 @@ import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.service.FileStorageService;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +27,8 @@ import org.springframework.util.StringUtils;
 public class CloudinaryFileStorageServiceImpl implements FileStorageService {
 
     private static final String DELIVERY_HOST = "res.cloudinary.com";
+    private static final String WIKIMEDIA_UPLOAD_HOST = "upload.wikimedia.org";
+    private static final int MAX_REMOTE_FILE_BYTES = 20 * 1024 * 1024;
 
     private final Cloudinary cloudinary;
 
@@ -85,10 +89,10 @@ public class CloudinaryFileStorageServiceImpl implements FileStorageService {
         var seed = com.rehome.rehome.util.SeedFiles.load(url);
         if (seed.isPresent()) return seed;
         URI uri = ownDeliveryUri(url);
-        if (uri == null) {
-            return Optional.empty();
-        }
-        return fetch(uri);
+        if (uri != null) return fetch(uri);
+
+        URI wikimediaUri = wikimediaImageUri(url);
+        return wikimediaUri == null ? Optional.empty() : fetch(wikimediaUri);
     }
 
     protected Optional<byte[]> fetch(URI uri) {
@@ -98,23 +102,59 @@ public class CloudinaryFileStorageServiceImpl implements FileStorageService {
                 .build();
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(20))
+                .header("User-Agent", "ReHome/1.0 (product image retrieval)")
                 .GET()
                 .build();
         try {
-            HttpResponse<byte[]> response =
-                    client.send(request, HttpResponse.BodyHandlers.ofByteArray());
-            if (response.statusCode() == 200) {
-                return Optional.of(response.body());
+            HttpResponse<InputStream> response =
+                    client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() == 404 || response.statusCode() == 403) {
+                    return Optional.empty();
+                }
+                if (response.statusCode() != 200) {
+                    throw new AppException(ErrorCode.FILE_READ_FAILED);
+                }
+                long contentLength = response.headers().firstValueAsLong("Content-Length").orElse(-1);
+                if (contentLength > MAX_REMOTE_FILE_BYTES) {
+                    throw new AppException(ErrorCode.FILE_TOO_LARGE);
+                }
+                byte[] content = body.readNBytes(MAX_REMOTE_FILE_BYTES + 1);
+                if (content.length > MAX_REMOTE_FILE_BYTES) {
+                    throw new AppException(ErrorCode.FILE_TOO_LARGE);
+                }
+                return Optional.of(content);
             }
-            if (response.statusCode() == 404 || response.statusCode() == 403) {
-                return Optional.empty();
-            }
-            throw new AppException(ErrorCode.FILE_READ_FAILED);
         } catch (IOException e) {
             throw new AppException(ErrorCode.FILE_READ_FAILED);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new AppException(ErrorCode.FILE_READ_FAILED);
+        }
+    }
+
+    private URI wikimediaImageUri(String url) {
+        if (url == null) return null;
+        try {
+            URI uri = new URI(url);
+            String path = uri.getPath();
+            String lowerPath = path == null ? "" : path.toLowerCase(Locale.ROOT);
+            boolean rasterImage = lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")
+                    || lowerPath.endsWith(".png") || lowerPath.endsWith(".webp");
+            if (!"https".equals(uri.getScheme())
+                    || !WIKIMEDIA_UPLOAD_HOST.equals(uri.getHost())
+                    || (uri.getPort() != -1 && uri.getPort() != 443)
+                    || uri.getUserInfo() != null
+                    || uri.getFragment() != null
+                    || uri.getQuery() != null
+                    || path == null
+                    || !path.startsWith("/wikipedia/commons/")
+                    || !rasterImage) {
+                return null;
+            }
+            return uri;
+        } catch (URISyntaxException e) {
+            return null;
         }
     }
 

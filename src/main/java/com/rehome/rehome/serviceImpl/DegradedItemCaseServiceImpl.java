@@ -3,6 +3,7 @@ package com.rehome.rehome.serviceImpl;
 import com.rehome.rehome.util.NotificationFormatting;
 
 import com.rehome.rehome.entity.enums.NotificationType;
+import com.rehome.rehome.entity.enums.ReturnPhotoSource;
 import com.rehome.rehome.entity.enums.NotificationTargetType;
 
 import com.rehome.rehome.component.AuditLogger;
@@ -357,6 +358,8 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
         List<String> photos = returnRequest == null || !c.getPhotos().isEmpty() ? c.getPhotos()
                 : returnRequestPhotoRepository
                         .findAllByReturnRequest_IdOrderByIdAsc(returnRequest.getId()).stream()
+                        // Chỉ ảnh bằng chứng kiểm hàng của Moderator, không gộp ảnh người mua gửi.
+                        .filter(p -> p.getSource() == ReturnPhotoSource.MODERATOR)
                         .map(ReturnRequestPhoto::getImageUrl)
                         .toList();
 

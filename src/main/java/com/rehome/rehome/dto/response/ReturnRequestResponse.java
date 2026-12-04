@@ -19,8 +19,17 @@ public class ReturnRequestResponse {
     private String orderNo;
     private String status;
     private String reason;
+    /** Ảnh người mua gửi khi tạo yêu cầu (ReturnPhotoSource.MEMBER). */
     private List<String> photoUrls;
+    /** Ảnh bằng chứng kiểm hàng của Moderator (ReturnPhotoSource.MODERATOR). */
+    private List<String> moderatorPhotoUrls;
     private List<String> packingPhotoUrls;
+
+    /**
+     * Id QueueItem loại RETURN đang mở cho yêu cầu này (dùng cho POST /queues/{queueItemId}/release);
+     * null khi yêu cầu không còn trong hàng đợi.
+     */
+    private String queueItemId;
 
     private String ghnReturnTrackingCode;
     private boolean ghnFallbackUsed;
@@ -40,6 +49,7 @@ public class ReturnRequestResponse {
     private Instant createdAt;
     private Instant resolvedAt;
     private Instant pickedUpAt;
+    private Instant sellerPickedUpAt;
 
     private String shipBackStatus;
     private BigDecimal shipBackFee;

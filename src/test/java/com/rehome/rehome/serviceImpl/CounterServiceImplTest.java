@@ -16,6 +16,7 @@ import com.rehome.rehome.entity.enums.ItemWithdrawalStatus;
 import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.entity.enums.ReturnRequestStatus;
+import com.rehome.rehome.entity.enums.ReturnedItemAction;
 import com.rehome.rehome.entity.marketplace.ConsignmentForm;
 import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.EndOfTermDecision;
@@ -1247,5 +1248,87 @@ class CounterServiceImplTest {
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
 
         verify(degradedItemCaseRepository, never()).save(any());
+    }
+
+    // ---------------------------------------------------------------- handover - RETURN_TO_SELLER_PICKUP
+
+    private ReturnRequest returnToSellerRequest(Account seller, ReturnedItemAction action, Instant sellerPickedUpAt) {
+        Account buyer = Account.builder().id(UUID.randomUUID()).build();
+        Order order = Order.builder().id(UUID.randomUUID()).orderNo("ORD-RTS").buyer(buyer)
+                .warehouse(moderator.getWarehouse()).build();
+        Product product = Product.builder().id("SKU-RTS").member(seller).warehouse(moderator.getWarehouse()).build();
+        OrderItem orderItem = OrderItem.builder().order(order).product(product).build();
+        lenient().when(orderItemRepository.findAllByOrder_IdInOrderByIdAsc(List.of(order.getId())))
+                .thenReturn(List.of(orderItem));
+        return ReturnRequest.builder()
+                .id(refId)
+                .order(order)
+                .reason("Không vừa")
+                .status(ReturnRequestStatus.VALID)
+                .itemAction(action)
+                .sellerPickedUpAt(sellerPickedUpAt)
+                .handoverDeadline(Instant.now())
+                .build();
+    }
+
+    @Test
+    @DisplayName("handover RETURN_TO_SELLER_PICKUP: thành công -> sellerPickedUpAt được set và ghi audit log")
+    void handover_returnToSellerPickup_success() {
+        ReturnRequest returnRequest = returnToSellerRequest(member, ReturnedItemAction.RETURN_TO_SELLER, null);
+        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+
+        service.handover(moderator, request("RETURN_TO_SELLER_PICKUP", memberId, refId.toString()));
+
+        assertThat(returnRequest.getSellerPickedUpAt()).isNotNull();
+        verify(returnRequestRepository).save(returnRequest);
+        verify(auditLogger).logWarehouseOp(any(), any(), any(), eq("HANDOVER_RETURN_TO_SELLER"),
+                eq("RETURN_REQUEST"), eq(refId.toString()), eq("HANDED_OVER"), eq("ORD-RTS"));
+    }
+
+    @Test
+    @DisplayName("handover RETURN_TO_SELLER_PICKUP: phương án không phải RETURN_TO_SELLER -> COUNTER_RECORD_NOT_FOUND")
+    void handover_returnToSellerPickup_wrongAction_throws() {
+        ReturnRequest returnRequest = returnToSellerRequest(member, ReturnedItemAction.RELIST, null);
+        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+
+        assertErrorCode(() -> service.handover(moderator, request("RETURN_TO_SELLER_PICKUP", memberId, refId.toString())),
+                ErrorCode.COUNTER_RECORD_NOT_FOUND);
+        verify(returnRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("handover RETURN_TO_SELLER_PICKUP: đã nhận trước đó -> COUNTER_RECORD_NOT_FOUND")
+    void handover_returnToSellerPickup_alreadyPickedUp_throws() {
+        ReturnRequest returnRequest = returnToSellerRequest(member, ReturnedItemAction.RETURN_TO_SELLER,
+                Instant.now().minus(1, ChronoUnit.HOURS));
+        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+
+        assertErrorCode(() -> service.handover(moderator, request("RETURN_TO_SELLER_PICKUP", memberId, refId.toString())),
+                ErrorCode.COUNTER_RECORD_NOT_FOUND);
+        verify(returnRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("handover RETURN_TO_SELLER_PICKUP: sản phẩm không thuộc member này -> COUNTER_RECORD_NOT_FOUND")
+    void handover_returnToSellerPickup_wrongOwner_throws() {
+        Account other = Account.builder().id(UUID.randomUUID()).build();
+        ReturnRequest returnRequest = returnToSellerRequest(other, ReturnedItemAction.RETURN_TO_SELLER, null);
+        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+
+        assertErrorCode(() -> service.handover(moderator, request("RETURN_TO_SELLER_PICKUP", memberId, refId.toString())),
+                ErrorCode.COUNTER_RECORD_NOT_FOUND);
+        verify(returnRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("handover RETURN_TO_SELLER_PICKUP: kho khác -> Forbidden, không đổi dữ liệu")
+    void handover_returnToSellerPickup_foreignWarehouse_throws() {
+        ReturnRequest returnRequest = returnToSellerRequest(member, ReturnedItemAction.RETURN_TO_SELLER, null);
+        returnRequest.getOrder().setWarehouse(Warehouse.builder().id(UUID.randomUUID()).build());
+        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+
+        assertThatThrownBy(() -> service.handover(moderator, request("RETURN_TO_SELLER_PICKUP", memberId, refId.toString())))
+                .isInstanceOf(com.rehome.rehome.exception.ForbiddenException.class);
+        verify(returnRequestRepository, never()).save(any());
     }
 }

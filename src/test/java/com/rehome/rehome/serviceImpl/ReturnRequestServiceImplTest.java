@@ -568,6 +568,35 @@ class ReturnRequestServiceImplTest {
         }
 
         @Test
+        void getDetailForModerator_splitsPhotosBySource_andExposesQueueItemId() {
+            when(order.getWarehouse()).thenReturn(warehouse);
+            givenReturnRequest(ReturnRequestStatus.INSPECTING);
+            when(returnRequestPhotoRepository.findAllByReturnRequest_IdOrderByIdAsc(RR_ID)).thenReturn(List.of(
+                    ReturnRequestPhoto.builder().imageUrl("https://cdn/buyer.jpg")
+                            .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MEMBER).build(),
+                    ReturnRequestPhoto.builder().imageUrl("https://cdn/mod-1.jpg")
+                            .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MODERATOR).build(),
+                    ReturnRequestPhoto.builder().imageUrl("https://cdn/mod-2.jpg")
+                            .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MODERATOR).build()));
+            when(queueService.findItemId(QueueType.RETURN, RR_ID.toString())).thenReturn(Optional.of("queue-item-1"));
+
+            ReturnRequestResponse res = service.getDetailForModerator(moderator, RR_ID);
+
+            assertThat(res.getPhotoUrls()).containsExactly("https://cdn/buyer.jpg");
+            assertThat(res.getModeratorPhotoUrls()).containsExactly("https://cdn/mod-1.jpg", "https://cdn/mod-2.jpg");
+            assertThat(res.getQueueItemId()).isEqualTo("queue-item-1");
+        }
+
+        @Test
+        void getDetailForModerator_queueItemIdNull_whenNoLongerQueued() {
+            when(order.getWarehouse()).thenReturn(warehouse);
+            givenReturnRequest(ReturnRequestStatus.VALID);
+            when(queueService.findItemId(QueueType.RETURN, RR_ID.toString())).thenReturn(Optional.empty());
+
+            assertThat(service.getDetailForModerator(moderator, RR_ID).getQueueItemId()).isNull();
+        }
+
+        @Test
         void getDetailForModerator_notFound() {
             when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.empty());
 
@@ -696,35 +725,84 @@ class ReturnRequestServiceImplTest {
         verify(ghnApi).createOrder(anyString(), anyString(), any());
     }
 
+    private Product givenSellerProduct() {
+        OrderItem orderItem = givenOrderItem();
+        Account seller = Account.builder().id(UUID.randomUUID()).build();
+        Product product = Product.builder()
+                .id("PROD-RETURN-ACTION")
+                .name("Return action product")
+                .member(seller)
+                .warehouse(order.getWarehouse())
+                .termStartedAt(Instant.now())
+                .status(ProductStatus.RETURNED)
+                .build();
+        when(orderItem.getProduct()).thenReturn(product);
+        return product;
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD"})
-    void unsupportedItemActionsDoNotChangeProductsOrTransferMoney(String action) {
+    void applyItemAction_returnToSellerOrDiscard_appliesAndNotifiesSeller(String action) {
         ReturnRequest item = givenReturnRequest(ReturnRequestStatus.VALID);
-        assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
-                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest(action)))
-                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_ITEM_ACTION_NOT_SUPPORTED");
+        Product product = givenSellerProduct();
+
+        var response = service.applyItemAction(moderator, RR_ID,
+                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest(action));
+
+        assertThat(response.getItemAction()).isEqualTo(action);
+        assertThat(item.getItemAction()).isEqualTo(ReturnedItemAction.valueOf(action));
+        verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.valueOf(action));
+        verify(orderService, never()).refundOrderForReturn(any(), any());
+        verify(businessNotifications).product(eq(product),
+                eq(com.rehome.rehome.entity.enums.NotificationType.ORDER_UPDATE), anyString(), anyString());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD"})
+    void resolveValid_returnToSellerOrDiscard_refundsBuyerAndAppliesAction(String action) {
+        ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
+        item.setDegraded(false);
+        Product product = givenSellerProduct();
+
+        service.resolve(moderator, RR_ID, resolveReq("VALID", action, "Hợp lệ"));
+
         assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.VALID);
-        assertThat(item.getItemAction()).isNull();
-        verify(returnRequestRepository, never()).save(any());
-        verifyNoInteractions(orderService, queueService, businessNotifications, auditLogger, degradedItemCaseRepository);
+        assertThat(item.getItemAction()).isEqualTo(ReturnedItemAction.valueOf(action));
+        verify(orderService).refundOrderForReturn(eq(ORDER_ID), anyString());
+        verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.valueOf(action));
+        verify(businessNotifications).product(eq(product),
+                eq(com.rehome.rehome.entity.enums.NotificationType.ORDER_UPDATE), anyString(), anyString());
+    }
+
+    @Test
+    void applyItemAction_relist_doesNotNotifySeller() {
+        givenReturnRequest(ReturnRequestStatus.VALID);
+        givenSellerProduct();
+
+        service.applyItemAction(moderator, RR_ID,
+                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("RELIST"));
+
+        verify(businessNotifications, never()).product(any(), any(), anyString(), anyString());
     }
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-            "RETURN_TO_SELLER, VALID, false", "DISCARD, VALID, false",
             "RETURN_TO_SELLER, VALID, true", "DISCARD, VALID, true",
             "RETURN_TO_SELLER, INVALID, false", "DISCARD, INVALID, false"})
-    void unsupportedResolveActionsAreRejectedBeforeRefundOrPayout(String action, String resolution, boolean degraded) {
+    void resolve_actionIgnoredWhenDegradedOrInvalid(String action, String resolution, boolean degraded) {
         ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
         item.setDegraded(degraded);
-        assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq(resolution, action, "Test")))
-                .isInstanceOf(ConflictException.class).extracting("code").isEqualTo("RETURN_ITEM_ACTION_NOT_SUPPORTED");
-        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.INSPECTING);
+        givenSellerProduct();
+        when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
+            DegradedItemCase saved = inv.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        service.resolve(moderator, RR_ID, resolveReq(resolution, action, "Test"));
+
         assertThat(item.getItemAction()).isNull();
-        assertThat(item.getResolvedAt()).isNull();
-        verify(returnRequestRepository, never()).save(any());
-        verify(queueService).requireNotClaimedByOther(eq(QueueType.RETURN), eq(RR_ID.toString()), eq(moderator));
-        verifyNoInteractions(orderService, businessNotifications, auditLogger, degradedItemCaseRepository);
+        verify(orderService, never()).applyReturnedItemAction(any(), any());
     }
 
     @Test
@@ -806,6 +884,29 @@ class ReturnRequestServiceImplTest {
             service.reject(moderator, RR_ID, rejectReq("no"));
 
             verify(orderService).payoutOrder(eq(ORDER_ID), anyString());
+        }
+
+        @Test
+        void afterWindow_reloadsAfterPayout_soResponseDoesNotTouchDetachedOrder() {
+            givenReturnRequest(ReturnRequestStatus.PENDING);
+            when(order.getAutoCompleteDeadline()).thenReturn(Instant.now().minus(1, ChronoUnit.HOURS));
+            when(order.getPackingPhotoUrls()).thenThrow(
+                    new org.hibernate.LazyInitializationException("could not initialize proxy - no Session"));
+            Order reloadedOrder = mock(Order.class);
+            when(reloadedOrder.getId()).thenReturn(ORDER_ID);
+            when(reloadedOrder.getBuyer()).thenReturn(buyer);
+            ReturnRequest reloaded = ReturnRequest.builder()
+                    .order(reloadedOrder).status(ReturnRequestStatus.CANCELLED).build();
+            ReflectionTestUtils.setField(reloaded, "id", RR_ID);
+            org.mockito.Mockito.doAnswer(inv -> {
+                when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.of(reloaded));
+                return null;
+            }).when(orderService).payoutOrder(eq(ORDER_ID), anyString());
+
+            ReturnRequestResponse res = service.reject(moderator, RR_ID, rejectReq("no"));
+
+            assertThat(res.getStatus()).isEqualTo("CANCELLED");
+            assertThat(res.getPackingPhotoUrls()).isEmpty();
         }
 
         @Test
@@ -1034,7 +1135,7 @@ class ReturnRequestServiceImplTest {
 
             assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq("VALID", "BURN", "n")))
                     .isInstanceOf(BadRequestException.class)
-                    .hasMessageContaining("RELIST");
+                    .hasMessageContaining("RETURN_TO_SELLER");
         }
 
         @Test
@@ -1129,6 +1230,42 @@ class ReturnRequestServiceImplTest {
             verify(orderService).payoutOrder(eq(ORDER_ID), anyString());
             verify(orderService, never()).refundOrderForReturn(any(), anyString());
             verify(orderService, never()).applyReturnedItemAction(any(), any());
+        }
+
+        /**
+         * B44: payoutOrder → awardForOrder → MemberProfileRepository.addPoints (clearAutomatically) xoá
+         * persistence context, Order đang giữ bị detach và đọc packingPhotoUrls (lazy) ném
+         * LazyInitializationException → HTTP 500. resolve phải nạp lại ReturnRequest sau payout.
+         */
+        @Test
+        void invalid_reloadsReturnRequestAfterPayout_andReturnsPackingPhotos() {
+            givenReturnRequest(ReturnRequestStatus.INSPECTING);
+            // Order cũ đã bị detach sau payout: đọc collection lazy là nổ.
+            when(order.getPackingPhotoUrls()).thenThrow(
+                    new org.hibernate.LazyInitializationException("could not initialize proxy - no Session"));
+
+            Order reloadedOrder = mock(Order.class);
+            when(reloadedOrder.getId()).thenReturn(ORDER_ID);
+            when(reloadedOrder.getBuyer()).thenReturn(buyer);
+            when(reloadedOrder.getPackingPhotoUrls()).thenReturn(List.of("https://cdn.example.com/packed.jpg"));
+            ReturnRequest reloaded = ReturnRequest.builder().order(reloadedOrder).build();
+            ReflectionTestUtils.setField(reloaded, "id", RR_ID);
+            org.mockito.Mockito.doAnswer(inv -> {
+                reloaded.setStatus(ReturnRequestStatus.INVALID);
+                reloaded.setPickupDeadline(Instant.now().plus(7, ChronoUnit.DAYS));
+                reloaded.setResolutionNote("Hàng giả");
+                when(returnRequestRepository.findById(RR_ID)).thenReturn(Optional.of(reloaded));
+                return null;
+            }).when(orderService).payoutOrder(eq(ORDER_ID), anyString());
+
+            ReturnRequestResponse res = service.resolve(moderator, RR_ID, resolveReq("INVALID", null, "Hàng giả"));
+
+            assertThat(res.getStatus()).isEqualTo("INVALID");
+            assertThat(res.getPackingPhotoUrls()).containsExactly("https://cdn.example.com/packed.jpg");
+            assertThat(res.getPickupDeadline()).isNotNull();
+            var inOrder = org.mockito.Mockito.inOrder(orderService, returnRequestRepository);
+            inOrder.verify(orderService).payoutOrder(eq(ORDER_ID), anyString());
+            inOrder.verify(returnRequestRepository).findById(RR_ID);
         }
     }
 

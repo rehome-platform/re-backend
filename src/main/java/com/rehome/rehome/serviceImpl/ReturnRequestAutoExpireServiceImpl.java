@@ -70,7 +70,7 @@ public class ReturnRequestAutoExpireServiceImpl implements ReturnRequestAutoExpi
                 returnRequest.setInvalidReturnChoice(null);
                 ReturnRequestServiceImpl.clearUnpaidShipBackFields(returnRequest);
             }
-            returnRequest.setResolutionNote("Quá hạn đến kho nhận lại hàng trả không hợp lệ.");
+            returnRequest.setResolutionNote("Quá hạn đến điểm ký gửi nhận lại hàng trả không hợp lệ.");
             returnRequest.setResolvedAt(Instant.now());
             returnRequestRepository.save(returnRequest);
 

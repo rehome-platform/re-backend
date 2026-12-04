@@ -96,4 +96,13 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, UU
     List<ReturnRequest> findRecentInvalidByBuyerIdAndWarehouseId(
             @Param("memberId") UUID memberId, @Param("warehouseId") UUID warehouseId,
             @Param("since") Instant since);
+
+    // Hàng trả hợp lệ được chọn "trả lại người bán", người ký gửi chưa đến quầy nhận
+    @Query("select distinct r from ReturnRequest r join fetch r.order o, OrderItem oi "
+            + "where oi.order = o and oi.product.member.id = :sellerId and o.warehouse.id = :warehouseId "
+            + "and r.status = com.rehome.rehome.entity.enums.ReturnRequestStatus.VALID "
+            + "and r.itemAction = com.rehome.rehome.entity.enums.ReturnedItemAction.RETURN_TO_SELLER "
+            + "and r.sellerPickedUpAt is null order by r.resolvedAt asc")
+    List<ReturnRequest> findPendingReturnToSellerBySellerIdAndWarehouseId(
+            @Param("sellerId") UUID sellerId, @Param("warehouseId") UUID warehouseId);
 }

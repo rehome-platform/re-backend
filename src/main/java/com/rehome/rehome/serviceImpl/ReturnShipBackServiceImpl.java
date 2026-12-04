@@ -388,7 +388,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         businessNotifications.returned(returnRequest, NotificationType.WALLET_EVENT,
                 "Đã thanh toán phí gửi lại hàng",
                 "đã thanh toán " + NotificationFormatting.vnd(returnRequest.getShipBackFee())
-                        + " phí gửi lại hàng. Kho sẽ gửi hàng trong vòng " + shipWithinDays() + " ngày.");
+                        + " phí gửi lại hàng. ReHome sẽ gửi hàng trong vòng" + shipWithinDays() + " ngày.");
     }
 
     private QueryVnPayResponse queryVnPay(String txnRef, String transactionDate) {

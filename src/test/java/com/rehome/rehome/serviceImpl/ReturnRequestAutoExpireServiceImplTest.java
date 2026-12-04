@@ -147,7 +147,7 @@ class ReturnRequestAutoExpireServiceImplTest {
 
         for (ReturnRequest r : List.of(invalid1, invalid2)) {
             assertThat(r.getStatus()).isEqualTo(ReturnRequestStatus.INVALID);
-            assertThat(r.getResolutionNote()).isEqualTo("Quá hạn đến kho nhận lại hàng trả không hợp lệ.");
+            assertThat(r.getResolutionNote()).isEqualTo("Quá hạn đến điểm ký gửi nhận lại hàng trả không hợp lệ.");
             assertThat(r.getResolvedAt()).isNotNull().isAfterOrEqualTo(before);
         }
     }

@@ -501,8 +501,13 @@ class DegradedItemCaseServiceImplTest {
                 .thenReturn(Optional.of(degradedCase));
         when(returnRequestPhotoRepository.findAllByReturnRequest_IdOrderByIdAsc(returnRequest.getId()))
                 .thenReturn(List.of(
-                        ReturnRequestPhoto.builder().imageUrl("https://cdn/1.jpg").build(),
-                        ReturnRequestPhoto.builder().imageUrl("https://cdn/2.jpg").build()));
+                        // Ảnh người mua gửi không được lẫn vào ảnh ca xuống cấp (B45)
+                        ReturnRequestPhoto.builder().imageUrl("https://cdn/buyer.jpg")
+                                .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MEMBER).build(),
+                        ReturnRequestPhoto.builder().imageUrl("https://cdn/1.jpg")
+                                .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MODERATOR).build(),
+                        ReturnRequestPhoto.builder().imageUrl("https://cdn/2.jpg")
+                                .source(com.rehome.rehome.entity.enums.ReturnPhotoSource.MODERATOR).build()));
 
         DegradedItemCaseDetailResponse res = service.getMine(seller, degradedCase.getId());
 

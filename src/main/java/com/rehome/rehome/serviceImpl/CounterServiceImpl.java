@@ -98,6 +98,7 @@ public class CounterServiceImpl implements CounterService {
             case END_OF_TERM_TAKE_BACK -> handoverEndOfTermTakeBack(moderator, request.getAccountId(), refId);
             case INVALID_RETURN_PICKUP -> handoverInvalidReturnPickup(moderator, request.getAccountId(), refId);
             case DEGRADED_ITEM_PICKUP -> handoverDegradedItemPickup(moderator, request.getAccountId(), refId);
+            case RETURN_TO_SELLER_PICKUP -> handoverReturnToSellerPickup(moderator, request.getAccountId(), refId);
         }
     }
 
@@ -216,6 +217,30 @@ public class CounterServiceImpl implements CounterService {
         auditLogger.logWarehouseOp(moderator, degradedCase.getProduct().getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "HANDOVER_DEGRADED_ITEM", "DEGRADED_ITEM_CASE", degradedCase.getId().toString(), "HANDED_OVER",
                 degradedCase.getProduct().getId());
+    }
+
+    private void handoverReturnToSellerPickup(Account moderator, UUID accountId, UUID refId) {
+        ReturnRequest returnRequest = returnRequestRepository.findById(refId)
+                .filter(r -> r.getStatus() == ReturnRequestStatus.VALID)
+                .filter(r -> r.getItemAction() == ReturnedItemAction.RETURN_TO_SELLER)
+                .filter(r -> r.getSellerPickedUpAt() == null)
+                .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
+
+        List<OrderItem> items = orderItemRepository.findAllByOrder_IdInOrderByIdAsc(
+                List.of(returnRequest.getOrder().getId()));
+        boolean ownedBySeller = !items.isEmpty() && items.stream()
+                .allMatch(i -> i.getProduct().getMember().getId().equals(accountId));
+        if (!ownedBySeller) {
+            throw new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND);
+        }
+
+        requireHandoverWarehouse(moderator, returnRequest.getOrder().getWarehouse());
+        returnRequest.setSellerPickedUpAt(Instant.now());
+        returnRequestRepository.save(returnRequest);
+
+        auditLogger.logWarehouseOp(moderator, returnRequest.getOrder().getWarehouse(), WarehouseAuditGroup.INVENTORY,
+                "HANDOVER_RETURN_TO_SELLER", "RETURN_REQUEST", returnRequest.getId().toString(), "HANDED_OVER",
+                returnRequest.getOrder().getOrderNo());
     }
 
     private void requireHandoverWarehouse(Account moderator, Warehouse warehouse) {
@@ -418,6 +443,9 @@ public class CounterServiceImpl implements CounterService {
         List<MemberTasksResponse.PendingInvalidReturnItem> invalidReturns =
                 buildPendingInvalidReturns(accountId, warehouseId);
 
+        List<MemberTasksResponse.PendingReturnToSellerItem> returnToSeller =
+                buildPendingReturnToSeller(accountId, warehouseId);
+
         CounterIdentityConfirmation identity = identityConfirmationRepository.findById(accountId).orElse(null);
         boolean identityValid = identity != null && identity.getExpiresAt() != null
                 && identity.getExpiresAt().isAfter(Instant.now());
@@ -432,7 +460,36 @@ public class CounterServiceImpl implements CounterService {
                 .pendingEndOfTerm(endOfTerm)
                 .pendingDegradedItems(degradedItems)
                 .pendingInvalidReturns(invalidReturns)
+                .pendingReturnToSeller(returnToSeller)
                 .build();
+    }
+
+    private List<MemberTasksResponse.PendingReturnToSellerItem> buildPendingReturnToSeller(
+            UUID accountId, UUID warehouseId) {
+        List<ReturnRequest> pending = returnRequestRepository
+                .findPendingReturnToSellerBySellerIdAndWarehouseId(accountId, warehouseId);
+        if (pending.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> orderIds = pending.stream().map(r -> r.getOrder().getId()).toList();
+        Map<UUID, OrderItem> firstItemByOrderId = new HashMap<>();
+        for (OrderItem item : orderItemRepository.findAllByOrder_IdInOrderByIdAsc(orderIds)) {
+            firstItemByOrderId.putIfAbsent(item.getOrder().getId(), item);
+        }
+
+        return pending.stream()
+                .map(r -> {
+                    OrderItem item = firstItemByOrderId.get(r.getOrder().getId());
+                    return MemberTasksResponse.PendingReturnToSellerItem.builder()
+                            .id(r.getId())
+                            .orderNo(r.getOrder().getOrderNo())
+                            .productId(item == null ? null : item.getProduct().getId())
+                            .productName(item == null ? null : item.getProduct().getName())
+                            .resolvedAt(r.getResolvedAt())
+                            .build();
+                })
+                .toList();
     }
 
     private List<MemberTasksResponse.PendingInvalidReturnItem> buildPendingInvalidReturns(

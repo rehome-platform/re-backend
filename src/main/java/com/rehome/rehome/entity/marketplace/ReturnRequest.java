@@ -101,6 +101,10 @@ public class ReturnRequest {
     @Column(name = "picked_up_at", nullable = true)
     private Instant pickedUpAt;
 
+    // Thời điểm người ký gửi nhận lại hàng tại quầy khi itemAction = RETURN_TO_SELLER
+    @Column(name = "seller_picked_up_at", nullable = true)
+    private Instant sellerPickedUpAt;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "ship_back_status", nullable = true)
     private ShipBackStatus shipBackStatus;

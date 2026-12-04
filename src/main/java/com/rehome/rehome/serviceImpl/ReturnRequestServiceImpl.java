@@ -220,7 +220,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         returnRequestPhotoRepository.saveAll(photos);
 
         auditLogger.logOperation(buyer, "CREATE_RETURN", "RETURN_REQUEST", returnRequest.getId(), returnRequest.getStatus().name());
-        return toResponse(returnRequest, request.getPhotoUrls());
+        return toResponse(returnRequest, request.getPhotoUrls(), List.of());
     }
 
     @Override
@@ -353,6 +353,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
         payoutIfReturnWindowPassed(returnRequest.getOrder(),
                 "Yêu cầu trả hàng bị từ chối sau hạn trả hàng - đơn " + returnRequest.getOrder().getOrderNo());
+        returnRequest = reload(returnRequest);
 
         businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE, "Yêu cầu trả hàng bị từ chối",
                 "lý do: " + returnRequest.getResolutionNote());
@@ -364,6 +365,17 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if (order.getAutoCompleteDeadline() != null && Instant.now().isAfter(order.getAutoCompleteDeadline())) {
             orderService.payoutOrder(order.getId(), note);
         }
+    }
+
+    /**
+     * payoutOrder → PointsService.awardForOrder → MemberProfileRepository.addPoints là bulk update
+     * {@code clearAutomatically = true}: persistence context bị xoá, mọi entity đang giữ (ReturnRequest,
+     * Order...) thành detached và đọc quan hệ/collection lazy sẽ ném LazyInitializationException.
+     * Gọi hàm này sau mọi lần payoutOrder trước khi đọc tiếp entity. Thay đổi trước đó đã được flush
+     * (flushAutomatically) nên bản nạp lại phản ánh đúng trạng thái vừa lưu.
+     */
+    private ReturnRequest reload(ReturnRequest returnRequest) {
+        return returnRequestRepository.findById(returnRequest.getId()).orElse(returnRequest);
     }
 
     @Override
@@ -495,7 +507,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             if (degraded) {
                 openDegradedItemCase(moderator, returnRequest);
             } else if (action != null) {
-                orderService.applyReturnedItemAction(returnRequest.getOrder().getId(), action);
+                applyItemActionAndNotifySeller(returnRequest, action);
             }
         } else {
             returnRequest.setStatus(ReturnRequestStatus.INVALID);
@@ -508,6 +520,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                     returnRequest.getOrder().getId(),
                     "Thanh toán đơn hàng - hàng trả bị kết luận không hợp lệ, đơn "
                             + returnRequest.getOrder().getOrderNo());
+            returnRequest = reload(returnRequest);
         }
 
         if (resolution == ReturnRequestStatus.INVALID) {
@@ -555,9 +568,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if (Boolean.TRUE.equals(item.getDegraded())) {
             throw new ConflictException("Degraded items use the compensation workflow.", "RETURN_ITEM_DEGRADED");
         }
-        orderService.applyReturnedItemAction(item.getOrder().getId(), action);
         item.setItemAction(action);
         returnRequestRepository.save(item);
+        applyItemActionAndNotifySeller(item, action);
         auditLogger.logWarehouseOp(moderator, item.getOrder().getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "APPLY_RETURN_ITEM_ACTION", "RETURN_REQUEST", id.toString(), action.name(), item.getOrder().getOrderNo());
         return toResponseWithPhotos(item);
@@ -581,13 +594,40 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         try {
             parsed = ReturnedItemAction.valueOf(action.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("action hiện chỉ hỗ trợ RELIST.");
-        }
-        if (parsed != ReturnedItemAction.RELIST) {
-            throw new ConflictException("Tạm thời chỉ hỗ trợ đăng bán lại (RELIST) cho hàng trả hợp lệ.",
-                    "RETURN_ITEM_ACTION_NOT_SUPPORTED");
+            throw new BadRequestException("action phải là RELIST, RETURN_TO_SELLER hoặc DISCARD.");
         }
         return parsed;
+    }
+
+    /**
+     * Áp dụng phương án xử lý hàng trả hợp lệ (không xuống cấp) và báo cho người ký gửi.
+     * RELIST: mở bán lại; RETURN_TO_SELLER: chờ người ký gửi đến quầy nhận (context
+     * RETURN_TO_SELLER_PICKUP); DISCARD: hủy bỏ.
+     */
+    private void applyItemActionAndNotifySeller(ReturnRequest returnRequest, ReturnedItemAction action) {
+        orderService.applyReturnedItemAction(returnRequest.getOrder().getId(), action);
+        if (action == ReturnedItemAction.RELIST) {
+            return;
+        }
+        for (OrderItem orderItem : orderItemRepository
+                .findAllByOrder_IdWithProductOrderByIdAsc(returnRequest.getOrder().getId())) {
+            Product product = orderItem.getProduct();
+            if (product == null || product.getMember() == null) {
+                continue;
+            }
+            if (action == ReturnedItemAction.RETURN_TO_SELLER) {
+                businessNotifications.product(product, NotificationType.ORDER_UPDATE,
+                        "Hàng trả được gửi lại cho bạn",
+                        "người mua đã trả hàng hợp lệ, vui lòng đến điểm ký gửi "
+                                + (returnRequest.getOrder().getWarehouse() != null
+                                        ? returnRequest.getOrder().getWarehouse().getName() + " " : "")
+                                + "để nhận lại sản phẩm.");
+            } else {
+                businessNotifications.product(product, NotificationType.ORDER_UPDATE,
+                        "Hàng trả đã bị hủy bỏ",
+                        "người mua đã trả hàng hợp lệ, sản phẩm đã được điểm ký gửi xử lý hủy bỏ.");
+            }
+        }
     }
 
     private void openDegradedItemCase(Account moderator, ReturnRequest returnRequest) {
@@ -656,7 +696,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         assertInvalidChoiceChangeable(returnRequest);
         if (returnRequest.getShipBackStatus() == ShipBackStatus.FAILED) {
             throw new ConflictException(
-                    "Đã gửi lại không thành công một lần, vui lòng đến kho nhận hàng.",
+                    "Đã gửi lại không thành công một lần, vui lòng đến điểm ký gửi nhận hàng.",
                     "RETURN_SHIP_BACK_NOT_ALLOWED");
         }
 
@@ -708,7 +748,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if (request.getChoice() == InvalidReturnChoice.SHIP_BACK) {
             if (returnRequest.getShipBackStatus() == ShipBackStatus.FAILED) {
                 throw new ConflictException(
-                        "Đã gửi lại không thành công một lần, vui lòng đến kho nhận hàng.",
+                        "Đã gửi lại không thành công một lần, vui lòng đến điểm ký gửi nhận hàng.",
                         "RETURN_SHIP_BACK_NOT_ALLOWED");
             }
             if (request.getAddressId() == null) {
@@ -854,7 +894,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
             businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
                     "Giao lại hàng trả không thành công",
-                    "hàng đã hoàn về kho. Vui lòng đến kho nhận lại trước hạn "
+                    "hàng đã hoàn về điểm ký gửi. Vui lòng đến điểm ký gửi nhận lại trước hạn "
                             + NotificationFormatting.deadline(returnRequest.getPickupDeadline()) + ".");
         }
 
@@ -960,14 +1000,21 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     }
 
     private ReturnRequestResponse toResponseWithPhotos(ReturnRequest returnRequest) {
-        List<String> photoUrls = new ArrayList<>();
+        List<String> memberPhotoUrls = new ArrayList<>();
+        List<String> moderatorPhotoUrls = new ArrayList<>();
         returnRequestPhotoRepository.findAllByReturnRequest_IdOrderByIdAsc(returnRequest.getId())
-                .forEach(p -> photoUrls.add(p.getImageUrl()));
+                .forEach(p -> (p.getSource() == ReturnPhotoSource.MODERATOR ? moderatorPhotoUrls : memberPhotoUrls)
+                        .add(p.getImageUrl()));
 
-        return toResponse(returnRequest, photoUrls);
+        return toResponse(returnRequest, memberPhotoUrls, moderatorPhotoUrls);
     }
 
-    private ReturnRequestResponse toResponse(ReturnRequest returnRequest, List<String> photoUrls) {
+    /**
+     * @param photoUrls          ảnh người mua gửi khi tạo yêu cầu (source = MEMBER)
+     * @param moderatorPhotoUrls ảnh bằng chứng kiểm hàng của Moderator (source = MODERATOR)
+     */
+    private ReturnRequestResponse toResponse(ReturnRequest returnRequest, List<String> photoUrls,
+                                             List<String> moderatorPhotoUrls) {
         Order order = returnRequest.getOrder();
 
         OrderItem item = orderItemRepository
@@ -1040,6 +1087,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .status(returnRequest.getStatus().name())
                 .reason(returnRequest.getReason())
                 .photoUrls(photoUrls)
+                .moderatorPhotoUrls(moderatorPhotoUrls)
+                .queueItemId(queueService.findItemId(QueueType.RETURN, returnRequest.getId().toString())
+                        .orElse(null))
                 .packingPhotoUrls(order.getPackingPhotoUrls() == null ? List.of() : List.copyOf(order.getPackingPhotoUrls()))
                 .ghnFallbackUsed(Boolean.TRUE.equals(returnRequest.getGhnFallbackUsed()))
                 .ghnReturnTrackingCode(returnRequest.getGhnReturnTrackingCode())
@@ -1057,6 +1107,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .createdAt(returnRequest.getCreatedAt())
                 .resolvedAt(returnRequest.getResolvedAt())
                 .pickedUpAt(returnRequest.getPickedUpAt())
+                .sellerPickedUpAt(returnRequest.getSellerPickedUpAt())
                 .shipBackStatus(returnRequest.getShipBackStatus() != null
                         ? returnRequest.getShipBackStatus().name() : null)
                 .shipBackFee(returnRequest.getShipBackFee())

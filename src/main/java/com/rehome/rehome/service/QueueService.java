@@ -7,6 +7,7 @@ import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.entity.marketplace.QueueItem;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import java.util.List;
+import java.util.Optional;
 
 public interface QueueService {
 
@@ -25,4 +26,7 @@ public interface QueueService {
     QueueItem enqueue(QueueType type, String refId, Warehouse warehouse);
 
     void dequeue(QueueType type, String refId);
+
+    /** Id của QueueItem đang mở theo (type, refId), rỗng nếu không còn trong hàng đợi. */
+    Optional<String> findItemId(QueueType type, String refId);
 }

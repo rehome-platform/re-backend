@@ -27,6 +27,20 @@ public class MemberTasksResponse {
     private List<PendingEndOfTermItem> pendingEndOfTerm;
     private List<PendingDegradedItemItem> pendingDegradedItems;
     private List<PendingInvalidReturnItem> pendingInvalidReturns;
+    private List<PendingReturnToSellerItem> pendingReturnToSeller;
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class PendingReturnToSellerItem {
+        private UUID id;
+        private String orderNo;
+        private String productId;
+        private String productName;
+        private Instant resolvedAt;
+    }
 
     @Getter
     @Setter

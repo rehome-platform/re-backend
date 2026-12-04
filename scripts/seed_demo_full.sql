@@ -104,11 +104,11 @@ CREATE SEQUENCE IF NOT EXISTS consignment_form_no_seq START 1;  -- KG-000001
 INSERT INTO warehouses (id, name, code, address, phone, latitude, longitude, opening_hours,
                         status, ward_name, ward_code, district_name, province_name, province_id,
                         is_new_address, created_at) VALUES
-('1b000000-0000-4000-8000-000000000001', 'Kho ReHome TP.HCM', 'HCM',
+('1b000000-0000-4000-8000-000000000001', 'Điểm ký gửi ReHome TP.HCM', 'HCM',
  '123 Nguyễn Thị Thập, Phường Tân Mỹ', '02838225566', 10.7329000, 106.7240000,
  '08:00 - 20:00 (Thứ 2 - Chủ nhật)', 'ACTIVE',
  'Phường Tân Mỹ', NULL, NULL, 'Hồ Chí Minh', 1000001, true, now() - interval '400 days'),
-('1b000000-0000-4000-8000-000000000002', 'Kho ReHome Hà Nội', 'HN',
+('1b000000-0000-4000-8000-000000000002', 'Điểm ký gửi ReHome Hà Nội', 'HN',
  '45 Xuân Thủy, Phường Cầu Giấy', '02437912345', 21.0368000, 105.7828000,
  '08:00 - 20:00 (Thứ 2 - Chủ nhật)', 'ACTIVE',
  'Phường Cầu Giấy', NULL, NULL, 'Hà Nội', NULL, true, now() - interval '400 days');
@@ -1543,13 +1543,13 @@ INSERT INTO payments (id, order_id, amount, method, status, paid_at,
 -- nhánh có sự cố.
 INSERT INTO order_tracking_events (id, order_id, ghn_status, description, location, occurred_at, created_at) VALUES
 ('ad000000-0000-4000-8000-000000000001', 'aa000000-0000-4000-8000-000000000009', 'ready_to_pick',
- 'GHN đã nhận thông tin đơn, chờ lấy hàng', 'Kho ReHome Hà Nội',
+ 'GHN đã nhận thông tin đơn, chờ lấy hàng', 'Điểm ký gửi ReHome Hà Nội',
  now() - interval '2 days 20 hours', now() - interval '2 days 20 hours'),
 ('ad000000-0000-4000-8000-000000000002', 'aa000000-0000-4000-8000-000000000009', 'delivering',
  'Đang giao cho người nhận', 'Bưu cục Cầu Giấy - Hà Nội',
  now() - interval '18 hours', now() - interval '18 hours'),
 ('ad000000-0000-4000-8000-000000000003', 'aa000000-0000-4000-8000-000000000011', 'ready_to_pick',
- 'GHN đã nhận thông tin đơn, chờ lấy hàng', 'Kho ReHome Hà Nội',
+ 'GHN đã nhận thông tin đơn, chờ lấy hàng', 'Điểm ký gửi ReHome Hà Nội',
  now() - interval '4 days 20 hours', now() - interval '4 days 20 hours'),
 ('ad000000-0000-4000-8000-000000000004', 'aa000000-0000-4000-8000-000000000011', 'delivering',
  'Đang giao cho người nhận', 'Bưu cục Cửa Nam - Hà Nội',
@@ -2526,7 +2526,7 @@ INSERT INTO campaigns (id, organization_id, title, title_normalized, description
  'Nhận mọi loại quần áo còn lành lặn để lập tủ quần áo 0 đồng cho người lao động '
  'quanh khu chế xuất. Nhận trực tiếp tại kho ReHome TP.HCM.',
  'Áo thun, Quần jeans, Quần tây', now() - interval '3 days', now() + interval '12 days',
- 'OPEN', false, 'Kho ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
+ 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
  now() - interval '4 days'),
 ('d1000000-0000-4000-8000-000000000003', '2a000000-0000-4000-8000-000000000031',
  'Tết ấm 2026 - Chia sẻ áo dài', 'tet am 2026 - chia se ao dai',
@@ -2541,7 +2541,7 @@ INSERT INTO campaigns (id, organization_id, title, title_normalized, description
  'Giải cứu đồ cũ cuối năm', 'giai cuu do cu cuoi nam',
  'Thu gom quần áo còn mặc được trước Tết, ưu tiên đồ người lớn.',
  'Áo thun, Quần jeans', now() - interval '25 days', now() - interval '6 hours',
- 'OPEN', false, 'Kho ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
+ 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
  now() - interval '26 days');
 
 -- Kho nhận hàng hộ cho từng chiến dịch (bảng nối nhiều-nhiều)
@@ -2756,11 +2756,11 @@ INSERT INTO notifications (id, recipient_account_id, type, title, body, target_t
  'CAMPAIGN', 'd1000000-0000-4000-8000-000000000002', NULL, false, now() - interval '3 days'),
 ('e4000000-0000-4000-8000-000000000010', '2a000000-0000-4000-8000-000000000002',
  'QUEUE_TASK', 'Có việc mới trong hàng đợi',
- 'Một phiếu ký gửi mới đang chờ duyệt tại Kho ReHome TP.HCM.',
+ 'Một phiếu ký gửi mới đang chờ duyệt tại Điểm ký gửi ReHome TP.HCM.',
  NULL, NULL, '1b000000-0000-4000-8000-000000000001', false, now() - interval '2 hours'),
 ('e4000000-0000-4000-8000-000000000011', '2a000000-0000-4000-8000-000000000031',
  'DONATION_RECORDED', 'Có lô quyên góp mới chờ nhận',
- 'Kho ReHome TP.HCM đã ghi nhận 1 lô quyên góp cho chiến dịch "Áo ấm cho em - Mùa đông 2026".',
+ 'Điểm ký gửi ReHome TP.HCM đã ghi nhận 1 lô quyên góp cho chiến dịch "Áo ấm cho em - Mùa đông 2026".',
  'CAMPAIGN', 'd1000000-0000-4000-8000-000000000001', NULL, false, now() - interval '2 days'),
 ('e4000000-0000-4000-8000-000000000012', '2a000000-0000-4000-8000-000000000015',
  'MEMBERSHIP_EVENT', 'Gói thành viên đã hết hạn',
@@ -2992,9 +2992,9 @@ SELECT setval('product_sku_seq',
 --                                             kho, báo cáo doanh thu
 --
 -- -------------------------------------------------------------------- MODERATOR
---   moderator1@rehome.com   MOD000001       - Kho ReHome TP.HCM  (Phạm Thị Thu Hà)
---   moderator2@rehome.com   MOD000002       - Kho ReHome TP.HCM  (Ngô Văn Khánh)
---   moderator3@rehome.com   MOD000003       - Kho ReHome Hà Nội  (Bùi Thị Mai Liên)
+--   moderator1@rehome.com   MOD000001       - Điểm ký gửi ReHome TP.HCM  (Phạm Thị Thu Hà)
+--   moderator2@rehome.com   MOD000002       - Điểm ký gửi ReHome TP.HCM  (Ngô Văn Khánh)
+--   moderator3@rehome.com   MOD000003       - Điểm ký gửi ReHome Hà Nội  (Bùi Thị Mai Liên)
 --
 -- ----------------------------------------------------------------------- MEMBER
 --  Email                 Mã        Tên              Ví          Vai trò trong demo

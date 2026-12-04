@@ -57,6 +57,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -648,6 +649,12 @@ public class QueueServiceImpl implements QueueService {
     @Transactional
     public void dequeue(QueueType type, String refId) {
         queueItemRepository.findByTypeAndRefId(type, refId).ifPresent(queueItemRepository::delete);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findItemId(QueueType type, String refId) {
+        return queueItemRepository.findByTypeAndRefId(type, refId).map(QueueItem::getId);
     }
 
     private Warehouse requireWarehouse(Account moderator) {

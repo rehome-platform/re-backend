@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import com.rehome.rehome.controller.GhnSimulatorController;
 import com.rehome.rehome.repository.AccountRepository;
 import com.rehome.rehome.repository.OrderRepository;
+import com.rehome.rehome.repository.ReturnRequestRepository;
 import com.rehome.rehome.service.GhnSimulatorService;
 import com.rehome.rehome.service.GhnWebhookService;
 import com.rehome.rehome.serviceImpl.GhnSimulatorServiceImpl;
@@ -22,6 +23,7 @@ class GhnSimulatorWiringTest {
         return new ApplicationContextRunner()
                 .withBean(AccountRepository.class, () -> mock(AccountRepository.class))
                 .withBean(OrderRepository.class, () -> mock(OrderRepository.class))
+                .withBean(ReturnRequestRepository.class, () -> mock(ReturnRequestRepository.class))
                 .withBean(GhnWebhookService.class, () -> mock(GhnWebhookService.class))
                 .withUserConfiguration(GhnSimulatorServiceImpl.class, GhnSimulatorController.class);
     }

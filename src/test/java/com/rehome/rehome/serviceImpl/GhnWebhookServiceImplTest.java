@@ -279,6 +279,30 @@ class GhnWebhookServiceImplTest {
         assertThat(captureSavedEvent().getDescription()).isEqualTo("mô tả GHN");
     }
 
+    @Test
+    void handleWebhook_trackingEvent_usesVietnameseLabel_whenReasonAndDescriptionBlank() {
+        Order order = order(OrderStatus.SHIPPING);
+        GhnWebhookPayload p = payload(ORDER_CODE, "delivering", null, TIME);
+        when(p.getDescription()).thenReturn(null);
+        when(orderRepository.findByGhnTrackingCode(ORDER_CODE)).thenReturn(Optional.of(order));
+
+        service.handleWebhook(p);
+
+        assertThat(captureSavedEvent().getDescription()).isEqualTo("Đang giao đến bạn");
+    }
+
+    @Test
+    void handleWebhook_trackingEvent_leavesDescriptionNull_forUnknownStatusWithoutText() {
+        Order order = order(OrderStatus.SHIPPING);
+        GhnWebhookPayload p = payload(ORDER_CODE, "something_new", null, TIME);
+        when(p.getDescription()).thenReturn("  ");
+        when(orderRepository.findByGhnTrackingCode(ORDER_CODE)).thenReturn(Optional.of(order));
+
+        service.handleWebhook(p);
+
+        assertThat(captureSavedEvent().getDescription()).isNull();
+    }
+
     @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {"not-a-date"})

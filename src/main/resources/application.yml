@@ -101,6 +101,11 @@ app:
       ttl: ${PRODUCTS_CACHE_TTL:30s}
   ghn:
     fallback-on-error: ${GHN_FALLBACK_ON_ERROR:true}
+  # Nút "Giả lập GHN" cho Moderator (thay Postman khi demo): POST /demo/ghn-simulator/orders/{id}.
+  # Mặc định TẮT — tắt thì controller không được tạo (404) và web tự ẩn khung giả lập.
+  # Bật khi demo bằng APP_DEMO_GHN_SIMULATOR=true.
+  demo:
+    ghn-simulator-enabled: ${APP_DEMO_GHN_SIMULATOR:false}
   # Timeout cho RestClient tạo từ RestClient.Builder của Spring - hiện chỉ có Brevo (gửi email OTP).
   # TryOnAiClient và DecartVtonClient tự đặt timeout riêng nên không bị ảnh hưởng.
   rest-client:

@@ -232,8 +232,6 @@ class ReturnRequestServiceImplTest {
 
     private OrderItem givenOrderItem() {
         OrderItem item = mock(OrderItem.class, RETURNS_DEEP_STUBS);
-        Product product = Product.builder().id("PROD-RETURN-TEST").status(ProductStatus.RETURNED).build();
-        when(item.getProduct()).thenReturn(product);
         when(item.getPriceAtOrder()).thenReturn(new BigDecimal("100000"));
         when(item.getCommissionRateApplied()).thenReturn(new BigDecimal("0.10"));
         when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(ORDER_ID)).thenReturn(List.of(item));
@@ -1073,6 +1071,15 @@ class ReturnRequestServiceImplTest {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
             rr.setDegraded(true);
             OrderItem item = givenOrderItem();
+            Product product = Product.builder()
+                    .id("PROD-RETURN-TEST")
+                    .name("Degraded test product")
+                    .member(buyer)
+                    .warehouse(order.getWarehouse())
+                    .termStartedAt(Instant.now())
+                    .status(ProductStatus.RETURNED)
+                    .build();
+            when(item.getProduct()).thenReturn(product);
             // Repo thật gán id lúc persist; mock thì phải gán thay
             when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
                 DegradedItemCase saved = inv.getArgument(0);

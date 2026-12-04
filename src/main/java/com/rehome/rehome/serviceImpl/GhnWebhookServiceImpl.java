@@ -1,5 +1,6 @@
 package com.rehome.rehome.serviceImpl;
 
+import com.rehome.rehome.util.GhnStatusLabels;
 import com.rehome.rehome.util.NotificationFormatting;
 
 
@@ -71,7 +72,7 @@ public class GhnWebhookServiceImpl implements GhnWebhookService {
         orderTrackingEventRepository.save(OrderTrackingEvent.builder()
                 .order(order)
                 .ghnStatus(payload.getStatus())
-                .description(StringUtils.hasText(payload.getReason()) ? payload.getReason() : payload.getDescription())
+                .description(trackingDescription(payload))
                 .location(payload.getWarehouse())
                 .occurredAt(occurredAt)
                 .build());
@@ -107,6 +108,17 @@ public class GhnWebhookServiceImpl implements GhnWebhookService {
             String reason = StringUtils.hasText(payload.getReason()) ? payload.getReason() : status;
             orderService.cancelOrderForCarrierFailure(order.getId(), reason);
         }
+    }
+
+    // Reason > Description > nhãn tiếng Việt của mã GHN; mobile hiện đúng chữ này ở dòng thời gian
+    private String trackingDescription(GhnWebhookPayload payload) {
+        if (StringUtils.hasText(payload.getReason())) {
+            return payload.getReason();
+        }
+        if (StringUtils.hasText(payload.getDescription())) {
+            return payload.getDescription();
+        }
+        return GhnStatusLabels.of(payload.getStatus());
     }
 
     private Instant parseTime(String time) {

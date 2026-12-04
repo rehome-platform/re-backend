@@ -102,6 +102,15 @@ public class Product implements Persistable<String> {
     @Column(name = "unclaimed_decision_deadline", nullable = true)
     private Instant unclaimedDecisionDeadline;
 
+    // Nguồn của trạng thái UNCLAIMED, ghi cùng lúc chuyển trạng thái; NULL với món chưa từng vô thừa nhận
+    @Enumerated(EnumType.STRING)
+    @Column(name = "unclaimed_reason", nullable = true)
+    private com.rehome.rehome.entity.enums.UnclaimedReason unclaimedReason;
+
+    // Chỉ có khi unclaimedReason = INVALID_RETURN_NOT_COLLECTED
+    @Column(name = "unclaimed_return_request_id", nullable = true)
+    private java.util.UUID unclaimedReturnRequestId;
+
     @Column(name = "featured_until", nullable = true)
     private Instant featuredUntil;
 

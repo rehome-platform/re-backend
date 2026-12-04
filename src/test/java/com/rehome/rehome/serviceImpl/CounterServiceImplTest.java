@@ -149,7 +149,7 @@ class CounterServiceImplTest {
             case "INVALID_RETURN_PICKUP" -> {
                 var item = returnRequest(member, ReturnRequestStatus.INVALID, InvalidReturnChoice.WAREHOUSE_PICKUP, null);
                 item.getOrder().setWarehouse(foreign);
-                when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(item));
+                when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(item));
             }
             case "DEGRADED_ITEM_PICKUP" -> {
                 var item = degradedItemCase(member, DegradedItemChoice.PARTIAL_WITH_ITEM_BACK, null);
@@ -1099,7 +1099,7 @@ class CounterServiceImplTest {
     void handover_invalidReturnPickup_success() {
         ReturnRequest returnRequest = returnRequest(member, ReturnRequestStatus.INVALID,
                 InvalidReturnChoice.WAREHOUSE_PICKUP, null);
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         service.handover(moderatorWithWarehouse, request);
@@ -1115,7 +1115,7 @@ class CounterServiceImplTest {
     @Test
     @DisplayName("handover INVALID_RETURN_PICKUP: không tìm thấy refId -> COUNTER_RECORD_NOT_FOUND")
     void handover_invalidReturnPickup_notFound_throws() {
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.empty());
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.empty());
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -1128,7 +1128,7 @@ class CounterServiceImplTest {
     void handover_invalidReturnPickup_wrongStatus_throws() {
         ReturnRequest returnRequest = returnRequest(member, ReturnRequestStatus.INSPECTING,
                 null, null);
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -1141,7 +1141,7 @@ class CounterServiceImplTest {
     void handover_invalidReturnPickup_shipBackChoice_throws() {
         ReturnRequest returnRequest = returnRequest(member, ReturnRequestStatus.INVALID,
                 InvalidReturnChoice.SHIP_BACK, null);
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -1154,7 +1154,21 @@ class CounterServiceImplTest {
     void handover_invalidReturnPickup_alreadyPickedUp_throws() {
         ReturnRequest returnRequest = returnRequest(member, ReturnRequestStatus.INVALID,
                 InvalidReturnChoice.WAREHOUSE_PICKUP, Instant.now().minus(1, ChronoUnit.DAYS));
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
+        CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
+
+        assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
+
+        verify(returnRequestRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("handover INVALID_RETURN_PICKUP: yêu cầu đã đóng vì quá hạn (món đã vô thừa nhận) -> COUNTER_RECORD_NOT_FOUND")
+    void handover_invalidReturnPickup_alreadyExpired_throws() {
+        ReturnRequest returnRequest = returnRequest(member, ReturnRequestStatus.INVALID,
+                InvalidReturnChoice.WAREHOUSE_PICKUP, null);
+        returnRequest.setResolvedAt(Instant.now().minus(1, ChronoUnit.HOURS));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);
@@ -1168,7 +1182,7 @@ class CounterServiceImplTest {
         Account other = Account.builder().id(UUID.randomUUID()).build();
         ReturnRequest returnRequest = returnRequest(other, ReturnRequestStatus.INVALID,
                 InvalidReturnChoice.WAREHOUSE_PICKUP, null);
-        when(returnRequestRepository.findById(refId)).thenReturn(Optional.of(returnRequest));
+        when(returnRequestRepository.findByIdForUpdate(refId)).thenReturn(Optional.of(returnRequest));
         CounterHandoverRequest request = request("INVALID_RETURN_PICKUP", memberId, refId.toString());
 
         assertErrorCode(() -> service.handover(moderator, request), ErrorCode.COUNTER_RECORD_NOT_FOUND);

@@ -6,5 +6,7 @@ public interface ReturnRequestAutoExpireService {
 
     void expireUncollectedInvalidReturns();
 
+    void remindInvalidReturnPickupDeadline();
+
     void expireOverdueShipBackPayments();
 }

@@ -75,6 +75,7 @@ public class DegradedItemCaseLifecycleServiceImpl implements DegradedItemCaseLif
 
             Product product = degradedCase.getProduct();
             product.setStatus(ProductStatus.UNCLAIMED);
+            product.setUnclaimedReason(com.rehome.rehome.entity.enums.UnclaimedReason.DEGRADED_NO_DECISION);
             productRepository.save(product);
 
             log.info(">>>> Qua han chon phuong an den bu, danh dau vo thua nhan: degradedItemCaseId={}, productId={}",

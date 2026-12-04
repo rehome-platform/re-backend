@@ -33,7 +33,7 @@ Swagger UI: `http://localhost:8080/swagger-ui.html`.
 
 `application.yml` drives everything through `${VAR:default}` placeholders — check it before assuming a value. Key ones: `DB_HOST/DB_PORT/DB_NAME/DB_USERNAME/DB_PASSWORD` (defaults point at local Docker Postgres), `BREVO_API_KEY` (transactional email), `JWT_SECRET`, `GOOGLE_CLIENT_ID` (Google login), `MAIL_FROM`, `STORAGE_PROVIDER` + `CLOUDINARY_CLOUD_NAME/CLOUDINARY_API_KEY/CLOUDINARY_API_SECRET` (file storage, see below). In IntelliJ these are set per-run-config in `.idea/workspace.xml` (machine-local, not committed) — don't assume the committed defaults are what actually runs if that file overrides them (e.g. it was previously pointed at a Supabase instance instead of local Docker).
 
-CI (`.github/workflows/ci.yml`) spins up its own Postgres service container and runs `./mvnw -B clean verify`. Deployment is a separate workflow, `.github/workflows/main_rehome.yml`: on push to `main` it runs `mvn clean install` and deploys the JAR to the Azure Web App `rehome` via OIDC login. The two workflows are independent — the Azure one does not wait for CI, it runs the tests again as part of its own build.
+CI (`.github/workflows/ci.yml`) spins up its own Postgres service container and runs `./mvnw -B clean verify`. Deployment is a separate workflow, `.github/workflows/main_rehomeplat.yml`: on push to `main` it runs `mvn clean install` and deploys the JAR to the Azure Web App `rehomeplat` via OIDC login. (The old `main_rehome.yml` / Web App `rehome` was removed — `rehomeplat` is the only deployed backend.) The two workflows are independent — the Azure one does not wait for CI, it runs the tests again as part of its own build.
 
 ## Seed / demo data
 

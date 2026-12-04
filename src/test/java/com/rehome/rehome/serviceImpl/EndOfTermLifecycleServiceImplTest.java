@@ -159,6 +159,8 @@ class EndOfTermLifecycleServiceImplTest {
         assertThat(decision.getDecision()).isEqualTo(EndOfTermChoice.UNCLAIMED);
         assertThat(decision.getDecidedAt()).isNotNull();
         assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
+        assertThat(product.getUnclaimedReason())
+                .isEqualTo(com.rehome.rehome.entity.enums.UnclaimedReason.END_OF_TERM);
         verify(endOfTermDecisionRepository).save(decision);
         verify(productRepository).save(product);
         verify(businessNotifications).product(eq(product), eq(NotificationType.TERM_EXPIRY), any(), any());
@@ -179,6 +181,8 @@ class EndOfTermLifecycleServiceImplTest {
         service.processTermsAndDeadlines();
 
         assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
+        assertThat(product.getUnclaimedReason())
+                .isEqualTo(com.rehome.rehome.entity.enums.UnclaimedReason.END_OF_TERM);
         verify(productRepository).save(product);
     }
 

@@ -176,11 +176,14 @@ public class CounterServiceImpl implements CounterService {
     }
 
     private void handoverInvalidReturnPickup(Account moderator, UUID accountId, UUID refId) {
-        ReturnRequest returnRequest = returnRequestRepository.findById(refId)
+        // Khoá cùng dòng với job quá hạn nhận lại (ReturnRequestAutoExpireServiceImpl), và không giao món
+        // của yêu cầu đã đóng: quá hạn thì món đã chuyển vô thừa nhận, có thể đã trao cho từ thiện
+        ReturnRequest returnRequest = returnRequestRepository.findByIdForUpdate(refId)
                 .filter(r -> r.getOrder().getBuyer().getId().equals(accountId))
                 .filter(r -> r.getStatus() == ReturnRequestStatus.INVALID)
                 .filter(r -> r.getInvalidReturnChoice() == InvalidReturnChoice.WAREHOUSE_PICKUP)
                 .filter(r -> r.getPickedUpAt() == null)
+                .filter(r -> r.getResolvedAt() == null)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
         requireHandoverWarehouse(moderator, returnRequest.getOrder().getWarehouse());

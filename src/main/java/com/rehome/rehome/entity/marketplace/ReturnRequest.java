@@ -101,6 +101,10 @@ public class ReturnRequest {
     @Column(name = "picked_up_at", nullable = true)
     private Instant pickedUpAt;
 
+    // Lần cuối nhắc người mua sắp hết pickupDeadline; pickupDeadline có thể bị đặt lại khi gửi lại thất bại
+    @Column(name = "pickup_reminder_sent_at", nullable = true)
+    private Instant pickupReminderSentAt;
+
     // Thời điểm người ký gửi nhận lại hàng tại quầy khi itemAction = RETURN_TO_SELLER
     @Column(name = "seller_picked_up_at", nullable = true)
     private Instant sellerPickedUpAt;

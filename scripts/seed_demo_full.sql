@@ -956,6 +956,15 @@ LOOP
 END LOOP;
 END $seed_products$;
 
+-- Nguồn vô thừa nhận (products.unclaimed_reason): app ghi cột này đúng lúc chuyển sang UNCLAIMED,
+-- seed chèn thẳng status nên phải tự điền. Web dùng nó để phân biệt nguồn món vô thừa nhận
+-- (GET /inventory, GET /products/{id} của Moderator). INVALID_RETURN_NOT_COLLECTED không có món
+-- seed nào: nhánh đó còn cần unclaimed_return_request_id trỏ tới một yêu cầu trả hàng INVALID quá hạn.
+--   #66 không chọn gì ở cuối kỳ, #89 chọn lấy về nhưng quá hạn không đến nhận -> END_OF_TERM
+--   #92 hàng xuống cấp, quá hạn không chọn phương án đền bù (degraded case D2) -> DEGRADED_NO_DECISION
+UPDATE products SET unclaimed_reason = 'END_OF_TERM' WHERE id IN ('HN-AT-000066', 'HCM-AK-000089');
+UPDATE products SET unclaimed_reason = 'DEGRADED_NO_DECISION' WHERE id = 'HCM-CV-000092';
+
 
 -- =============================================================================
 -- 8. GIỎ HÀNG
@@ -1945,7 +1954,8 @@ BEGIN
         'status',p_status,'current_term',CASE WHEN p_days>=90 THEN 3 ELSE 1 END,
         'term_started_at',now()-make_interval(days=>CASE WHEN p_days>=90 THEN p_days-60 ELSE p_days END),
         'end_of_term_deadline',now()-make_interval(days=>p_days)+interval '90 days',
-        'unclaimed_decision_deadline',NULL,'featured_until',NULL,'featured_rank',NULL,
+        'unclaimed_decision_deadline',NULL,'unclaimed_reason',NULL,'unclaimed_return_request_id',NULL,
+        'featured_until',NULL,'featured_rank',NULL,
         'label_printed_at',NULL,'label_printed_by',NULL,'version',0,
         'created_at',now()-make_interval(days=>p_days),'updated_at',now()))).*;
     INSERT INTO product_photos(id,product_id,image_url,is_background_removed,display_order)

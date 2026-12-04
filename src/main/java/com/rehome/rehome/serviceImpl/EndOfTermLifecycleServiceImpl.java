@@ -116,6 +116,7 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
                 continue;
             }
             product.setStatus(ProductStatus.UNCLAIMED);
+            product.setUnclaimedReason(com.rehome.rehome.entity.enums.UnclaimedReason.END_OF_TERM);
             productRepository.save(product);
 
             log.info(">>>> Qua han den kho nhan hang sau TAKE_BACK, danh dau vo thua nhan: productId={}",
@@ -136,6 +137,7 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
             endOfTermDecisionRepository.save(decision);
 
             product.setStatus(ProductStatus.UNCLAIMED);
+            product.setUnclaimedReason(com.rehome.rehome.entity.enums.UnclaimedReason.END_OF_TERM);
             productRepository.save(product);
 
             businessNotifications.product(product, NotificationType.TERM_EXPIRY,

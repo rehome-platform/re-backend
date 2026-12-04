@@ -25,6 +25,7 @@ import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.auth.MemberProfile;
 import com.rehome.rehome.entity.enums.InvalidReturnChoice;
 import com.rehome.rehome.entity.enums.OrderStatus;
+import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.service.QueueService;
 import com.rehome.rehome.entity.enums.ReturnPhotoSource;
@@ -52,6 +53,7 @@ import com.rehome.rehome.repository.DegradedItemCaseRepository;
 import com.rehome.rehome.repository.MemberProfileRepository;
 import com.rehome.rehome.repository.OrderItemRepository;
 import com.rehome.rehome.repository.OrderRepository;
+import com.rehome.rehome.repository.ProductRepository;
 import com.rehome.rehome.repository.ProductPhotoRepository;
 import com.rehome.rehome.repository.ReturnRequestPhotoRepository;
 import com.rehome.rehome.repository.ReturnRequestRepository;
@@ -106,6 +108,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     private final ReturnRequestRepository returnRequestRepository;
     private final ReturnRequestPhotoRepository returnRequestPhotoRepository;
     private final DegradedItemCaseRepository degradedItemCaseRepository;
+    private final ProductRepository productRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final ProductPhotoRepository productPhotoRepository;
     private final ShippingAddressRepository shippingAddressRepository;
@@ -608,6 +611,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .build();
 
         degradedItemCaseRepository.save(degradedCase);
+        Product product = item.getProduct();
+        product.setStatus(ProductStatus.WAREHOUSE);
+        productRepository.save(product);
         businessNotifications.send(item.getProduct().getMember(), NotificationType.TERM_EXPIRY, "Cần chọn phương án cho món xuống cấp",
                 "Món " + item.getProduct().getName() + ": vui lòng chọn phương án trước hạn "
                         + NotificationFormatting.deadline(degradedCase.getDecisionDeadline()) + ".", NotificationTargetType.DEGRADED_ITEM_CASE, degradedCase.getId());

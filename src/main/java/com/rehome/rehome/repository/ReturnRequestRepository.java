@@ -71,8 +71,18 @@ public interface ReturnRequestRepository extends JpaRepository<ReturnRequest, UU
 
     List<ReturnRequest> findAllByStatusAndHandoverDeadlineBefore(ReturnRequestStatus status, Instant deadline);
 
-    List<ReturnRequest> findAllByStatusAndPickupDeadlineBeforeAndResolvedAtIsNull(
-            ReturnRequestStatus status, Instant deadline);
+    // Chỉ lấy id: job khoá từng dòng bằng findByIdForUpdate rồi kiểm tra lại trên dữ liệu mới nhất
+    @Query("select r.id from ReturnRequest r "
+            + "where r.status = com.rehome.rehome.entity.enums.ReturnRequestStatus.INVALID "
+            + "and r.pickupDeadline < :now and r.resolvedAt is null and r.pickedUpAt is null "
+            + "order by r.pickupDeadline asc")
+    List<UUID> findUncollectedInvalidIdsPastPickupDeadline(@Param("now") Instant now);
+
+    @Query("select r from ReturnRequest r join fetch r.order where r.id in :ids")
+    List<ReturnRequest> findAllWithOrderByIdIn(@Param("ids") Collection<UUID> ids);
+
+    List<ReturnRequest> findAllByStatusAndPickupDeadlineBetweenAndResolvedAtIsNullAndPickedUpAtIsNull(
+            ReturnRequestStatus status, Instant from, Instant to);
 
     List<ReturnRequest> findAllByShipBackStatusAndShipBackFeeDeadlineBefore(
             com.rehome.rehome.entity.enums.ShipBackStatus shipBackStatus, Instant deadline);

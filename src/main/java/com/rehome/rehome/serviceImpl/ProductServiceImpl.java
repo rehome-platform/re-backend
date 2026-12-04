@@ -26,6 +26,7 @@ import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.entity.enums.Role;
 import com.rehome.rehome.entity.enums.TryOnSlot;
+import com.rehome.rehome.entity.enums.UnclaimedReason;
 import com.rehome.rehome.entity.marketplace.*;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.BadRequestException;
@@ -792,7 +793,38 @@ public class ProductServiceImpl implements ProductService {
                         ? takeBackDeadline(takeBackDecision) : null)
                 .takenBackAt(product.getStatus() == ProductStatus.WITHDRAWN && takeBackDecision != null
                         ? takeBackDecision.getTakenBackAt() : null)
+                .unclaimedReason(unclaimedReason(product))
+                .unclaimedReturnRequestId(unclaimedReturnRequestId(product))
+                .unclaimedOrderNo(unclaimedOrderNo(orderNosForUnclaimedReturns(List.of(product)), product))
                 .build();
+    }
+
+    // Nguồn vô thừa nhận chỉ có nghĩa khi món đang UNCLAIMED, hoặc đã trao đi từ trạng thái đó (DONATED)
+    private static UnclaimedReason unclaimedReason(Product product) {
+        return product.getStatus() == ProductStatus.UNCLAIMED || product.getStatus() == ProductStatus.DONATED
+                ? product.getUnclaimedReason() : null;
+    }
+
+    private static UUID unclaimedReturnRequestId(Product product) {
+        return unclaimedReason(product) == UnclaimedReason.INVALID_RETURN_NOT_COLLECTED
+                ? product.getUnclaimedReturnRequestId() : null;
+    }
+
+    private static String unclaimedOrderNo(Map<UUID, String> orderNos, Product product) {
+        UUID returnRequestId = unclaimedReturnRequestId(product);
+        return returnRequestId == null ? null : orderNos.get(returnRequestId);
+    }
+
+    private Map<UUID, String> orderNosForUnclaimedReturns(List<Product> products) {
+        List<UUID> ids = products.stream()
+                .map(ProductServiceImpl::unclaimedReturnRequestId)
+                .filter(java.util.Objects::nonNull)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) return Map.of();
+        return returnRequestRepository.findAllWithOrderByIdIn(ids).stream()
+                .collect(Collectors.toMap(ReturnRequest::getId, r -> r.getOrder().getOrderNo(),
+                        (first, ignored) -> first));
     }
 
     @Override
@@ -831,6 +863,7 @@ public class ProductServiceImpl implements ProductService {
                         .filter(d -> d.getDecision() == EndOfTermChoice.TAKE_BACK)
                         .collect(Collectors.toMap(d -> d.getProduct().getId(), d -> d,
                                 (first, ignored) -> first));
+        Map<UUID, String> unclaimedOrderNos = orderNosForUnclaimedReturns(result.getContent());
         Map<String, List<String>> photosByProductId = productIds.isEmpty() ? Map.of() : productPhotoRepository
                 .findByProduct_IdInOrderByDisplayOrderAscIdAsc(productIds).stream()
                 .collect(Collectors.groupingBy(photo -> photo.getProduct().getId(),
@@ -862,6 +895,9 @@ public class ProductServiceImpl implements ProductService {
                 .pendingTakeBack(isPendingTakeBack(p, takeBackDecision))
                 .takeBackDeadline(takeBackDeadline(takeBackDecision))
                 .takenBackAt(takeBackDecision == null ? null : takeBackDecision.getTakenBackAt())
+                .unclaimedReason(unclaimedReason(p))
+                .unclaimedReturnRequestId(unclaimedReturnRequestId(p))
+                .unclaimedOrderNo(unclaimedOrderNo(unclaimedOrderNos, p))
                 .build();
         }));
     }

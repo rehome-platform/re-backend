@@ -3,6 +3,7 @@ package com.rehome.rehome.dto.response;
 import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.ItemWithdrawalStatus;
 import com.rehome.rehome.entity.enums.TryOnSlot;
+import com.rehome.rehome.entity.enums.UnclaimedReason;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -61,4 +62,10 @@ public class ProductSkuLookupResponse {
     private boolean pendingTakeBack;
     private Instant takeBackDeadline;
     private Instant takenBackAt;
+
+    // Chỉ có khi status = UNCLAIMED (hoặc đã DONATED từ vô thừa nhận): nguồn của món vô thừa nhận
+    private UnclaimedReason unclaimedReason;
+    // Hai trường dưới chỉ có khi unclaimedReason = INVALID_RETURN_NOT_COLLECTED
+    private UUID unclaimedReturnRequestId;
+    private String unclaimedOrderNo;
 }

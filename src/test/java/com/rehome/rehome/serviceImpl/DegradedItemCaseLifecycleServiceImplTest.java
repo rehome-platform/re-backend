@@ -132,6 +132,8 @@ class DegradedItemCaseLifecycleServiceImplTest {
         verify(degradedItemCaseRepository).save(degradedCase);
 
         assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
+        assertThat(product.getUnclaimedReason())
+                .isEqualTo(com.rehome.rehome.entity.enums.UnclaimedReason.DEGRADED_NO_DECISION);
         verify(productRepository).save(product);
     }
 

@@ -13,12 +13,14 @@ import com.rehome.rehome.dto.response.PageResponse;
 import com.rehome.rehome.dto.response.ReturnRequestResponse;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.OrderStatus;
+import com.rehome.rehome.entity.enums.ProductStatus;
 import com.rehome.rehome.entity.enums.QueueType;
 import com.rehome.rehome.entity.enums.ReturnRequestStatus;
 import com.rehome.rehome.entity.enums.ReturnedItemAction;
 import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.Order;
 import com.rehome.rehome.entity.marketplace.OrderItem;
+import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
 import com.rehome.rehome.entity.marketplace.ReturnRequestPhoto;
 import com.rehome.rehome.entity.marketplace.Warehouse;
@@ -95,6 +97,7 @@ class ReturnRequestServiceImplTest {
     @Mock private ReturnRequestRepository returnRequestRepository;
     @Mock private ReturnRequestPhotoRepository returnRequestPhotoRepository;
     @Mock private DegradedItemCaseRepository degradedItemCaseRepository;
+    @Mock private com.rehome.rehome.repository.ProductRepository productRepository;
     @Mock private com.rehome.rehome.service.ContentModerationService moderation;
     @Mock private com.rehome.rehome.repository.MemberProfileRepository memberProfileRepository;
     @Mock private com.rehome.rehome.repository.ProductPhotoRepository productPhotoRepository;
@@ -1068,6 +1071,15 @@ class ReturnRequestServiceImplTest {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
             rr.setDegraded(true);
             OrderItem item = givenOrderItem();
+            Product product = Product.builder()
+                    .id("PROD-RETURN-TEST")
+                    .name("Degraded test product")
+                    .member(buyer)
+                    .warehouse(order.getWarehouse())
+                    .termStartedAt(Instant.now())
+                    .status(ProductStatus.RETURNED)
+                    .build();
+            when(item.getProduct()).thenReturn(product);
             // Repo thật gán id lúc persist; mock thì phải gán thay
             when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
                 DegradedItemCase saved = inv.getArgument(0);
@@ -1079,11 +1091,13 @@ class ReturnRequestServiceImplTest {
 
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.VALID);
             assertThat(rr.getItemAction()).isNull();
+            assertThat(item.getProduct().getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
             verify(orderService).refundOrderForReturn(eq(ORDER_ID), anyString());
             verify(orderService, never()).applyReturnedItemAction(any(), any());
 
             ArgumentCaptor<DegradedItemCase> captor = ArgumentCaptor.forClass(DegradedItemCase.class);
             verify(degradedItemCaseRepository).save(captor.capture());
+            verify(productRepository).save(item.getProduct());
             // 100000 - 100000 * 0.10 = 90000 (không trừ thuế)
             assertThat(captor.getValue().getCompensationAmount()).isEqualByComparingTo("90000");
             assertThat(item).isNotNull();

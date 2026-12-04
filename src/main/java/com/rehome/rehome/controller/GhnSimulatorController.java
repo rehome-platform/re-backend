@@ -48,4 +48,28 @@ public class GhnSimulatorController {
                 authentication.getName(), id, request == null ? null : request.getStatus());
         return ApiResponse.success(result, "Đã giả lập GHN: " + result.getGhnStatusLabel());
     }
+
+    /** Hàng trả người mua gửi về kho (mã thu hồi): picked | delivered. */
+    @PostMapping("/returns/{id}/pickup")
+    @PreAuthorize("hasRole('MODERATOR')")
+    public ApiResponse<SimulateGhnStatusResponse> simulateReturnPickup(
+            Authentication authentication,
+            @PathVariable UUID id,
+            @RequestBody SimulateGhnStatusRequest request) {
+        SimulateGhnStatusResponse result = ghnSimulatorService.simulateReturnPickup(
+                authentication.getName(), id, request == null ? null : request.getStatus());
+        return ApiResponse.success(result, "Đã giả lập GHN: " + result.getGhnStatusLabel());
+    }
+
+    /** Kho gửi lại hàng trả không hợp lệ cho người mua: delivered | returned. */
+    @PostMapping("/returns/{id}/ship-back")
+    @PreAuthorize("hasRole('MODERATOR')")
+    public ApiResponse<SimulateGhnStatusResponse> simulateReturnShipBack(
+            Authentication authentication,
+            @PathVariable UUID id,
+            @RequestBody SimulateGhnStatusRequest request) {
+        SimulateGhnStatusResponse result = ghnSimulatorService.simulateReturnShipBack(
+                authentication.getName(), id, request == null ? null : request.getStatus());
+        return ApiResponse.success(result, "Đã giả lập GHN: " + result.getGhnStatusLabel());
+    }
 }

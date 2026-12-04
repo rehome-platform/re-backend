@@ -12,6 +12,7 @@ import com.rehome.rehome.exception.ConflictException;
 import com.rehome.rehome.exception.ForbiddenException;
 import com.rehome.rehome.repository.AccountRepository;
 import com.rehome.rehome.repository.OrderRepository;
+import com.rehome.rehome.repository.ReturnRequestRepository;
 import com.rehome.rehome.service.GhnWebhookService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,6 +50,7 @@ class GhnSimulatorServiceImplTest {
 
     @Mock private AccountRepository accountRepository;
     @Mock private OrderRepository orderRepository;
+    @Mock private ReturnRequestRepository returnRequestRepository;
     @Mock private GhnWebhookService ghnWebhookService;
 
     @InjectMocks private GhnSimulatorServiceImpl service;

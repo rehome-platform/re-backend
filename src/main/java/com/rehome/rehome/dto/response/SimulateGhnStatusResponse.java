@@ -12,10 +12,14 @@ import java.time.Instant;
 @AllArgsConstructor
 @Builder
 public class SimulateGhnStatusResponse {
+    /** Chỉ có khi giả lập chiều trả hàng. */
+    private String returnRequestId;
     private String orderId;
     private String orderNo;
-    /** Trạng thái đơn sau khi xử lý (SHIPPING, DELIVERED...). */
+    /** Trạng thái sau khi xử lý: của đơn (SHIPPING, DELIVERED...) hoặc của yêu cầu trả hàng (SHIPPED_BACK, INSPECTING, INVALID...). */
     private String status;
+    /** Chỉ có khi giả lập gửi lại hàng trả không hợp lệ (SHIPPING, DELIVERED, FAILED). */
+    private String shipBackStatus;
     /** Mã GHN vừa giả lập. */
     private String ghnStatus;
     /** Nhãn tiếng Việt đã ghi vào hành trình vận chuyển. */

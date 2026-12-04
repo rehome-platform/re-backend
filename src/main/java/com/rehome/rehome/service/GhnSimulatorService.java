@@ -10,5 +10,12 @@ import java.util.UUID;
  */
 public interface GhnSimulatorService {
 
+    /** Đơn mua (kho → người mua): picked | delivering | delivered. */
     SimulateGhnStatusResponse simulate(String moderatorEmail, UUID orderId, String ghnStatus);
+
+    /** Hàng trả (người mua → kho), theo mã thu hồi: picked | delivered. */
+    SimulateGhnStatusResponse simulateReturnPickup(String moderatorEmail, UUID returnRequestId, String ghnStatus);
+
+    /** Gửi lại hàng trả không hợp lệ (kho → người mua): delivered | returned. */
+    SimulateGhnStatusResponse simulateReturnShipBack(String moderatorEmail, UUID returnRequestId, String ghnStatus);
 }

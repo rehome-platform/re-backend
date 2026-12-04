@@ -39,6 +39,20 @@ class LoadProfilesTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 module.validate_target(env)
 
+    def test_azure_target_requires_opt_in_https_and_lower_ceiling(self):
+        def env(host, maximum, allow):
+            return SimpleNamespace(host=host, parsed_options=SimpleNamespace(
+                max_users=maximum, num_users=None, allow_azure=allow))
+        module.validate_target(env("https://rehome.azurewebsites.net", 500, True))
+        for host, maximum, allow in (("https://rehome.azurewebsites.net", 200, False),
+                                     ("http://rehome.azurewebsites.net", 200, True),
+                                     ("https://example.com", 200, True),
+                                     ("https://rehome.azurewebsites.net.evil.com", 200, True),
+                                     ("https://rehome.azurewebsites.net/api", 200, True),
+                                     ("https://rehome.azurewebsites.net", 501, True)):
+            with self.assertRaises(SystemExit):
+                module.validate_target(env(host, maximum, allow))
+
     def test_ten_thousand_capacity_ramps_and_recovers_within_schedule(self):
         for i, users in enumerate((1000, 2000, 5000, 10000)):
             self.assertEqual(self.shape("capacity", 10000, i * 90), (users, 200))

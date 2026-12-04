@@ -11,19 +11,33 @@ def load_test_options(parser):
                         help="Smoke, staged stress, or high-capacity test with recovery")
     parser.add_argument("--max-users", type=int, default=20,
                         help="Target user ceiling for the shape, between 1 and 10000")
+    parser.add_argument("--allow-azure", action="store_true", default=False,
+                        help="Opt in to an https://*.azurewebsites.net target (max 500 users)")
+
+
+AZURE_MAX_USERS = 500
 
 
 @events.init.add_listener
 def validate_target(environment, **kwargs):
     target = urlsplit(environment.host or "")
     options = environment.parsed_options
-    if (target.scheme != "http" or target.hostname not in {"localhost", "127.0.0.1", "::1"}
-            or target.username or target.password or target.path not in {"", "/"}
-            or target.query or target.fragment):
-        raise SystemExit("Use an explicit http://localhost:PORT test backend")
+    allow_azure = getattr(options, "allow_azure", False) is True
+    hostname = (target.hostname or "").lower()
+    if target.username or target.password or target.path not in {"", "/"} or target.query or target.fragment:
+        raise SystemExit("Host must be a bare scheme://host[:port] with no credentials, path or query")
+    if allow_azure:
+        if target.scheme != "https" or not hostname.endswith(".azurewebsites.net"):
+            raise SystemExit("--allow-azure only accepts https://<app>.azurewebsites.net")
+        limit = AZURE_MAX_USERS
+    else:
+        if target.scheme != "http" or hostname not in {"localhost", "127.0.0.1", "::1"}:
+            raise SystemExit("Use an explicit http://localhost:PORT test backend "
+                             "(or --allow-azure with https://<app>.azurewebsites.net)")
+        limit = 10000
     maximum = getattr(options, "max_users", 20)
-    if not 1 <= maximum <= 10000:
-        raise SystemExit("--max-users must be between 1 and 10000")
+    if not 1 <= maximum <= limit:
+        raise SystemExit("--max-users must be between 1 and " + str(limit))
     if getattr(options, "num_users", None) and options.num_users > maximum:
         raise SystemExit("Use --max-users for this load shape instead of -u/--users")
 

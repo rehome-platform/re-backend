@@ -16,7 +16,11 @@ import org.hibernate.annotations.ColumnDefault;
 @Entity
 @Table(name = "orders", indexes = {
         @Index(name = "idx_orders_buyer_status", columnList = "buyer_id, status"),
-        @Index(name = "idx_orders_status_payment_deadline", columnList = "status, payment_deadline")
+        @Index(name = "idx_orders_status_payment_deadline", columnList = "status, payment_deadline"),
+        // Màn hình/đếm đơn theo kho của Moderator
+        @Index(name = "idx_orders_warehouse_status", columnList = "warehouse_id, status"),
+        // Job tự hoàn thành + payout chạy mỗi phút
+        @Index(name = "idx_orders_status_auto_complete", columnList = "status, auto_complete_deadline")
 })
 @Getter
 @Setter

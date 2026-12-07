@@ -153,10 +153,22 @@ WHERE p.warehouse.id = :warehouseId
                            @Param("pendingDecision") boolean pendingDecision,
                            Pageable pageable);
 
-    @Query("select p from Product p join fetch p.consignmentReceipt r "
+    // Job sang kỳ (EndOfTermLifecycleServiceImpl.advanceTerms) chạy mỗi phút. Thay vì nạp MỌI sản phẩm
+    // ON_SALE chưa tới kỳ cuối rồi lọc hạn bằng Java, lấy các độ dài kỳ đang dùng (thường chỉ 1 giá trị)
+    // rồi với mỗi độ dài chỉ nạp sản phẩm có termStartedAt <= mốc tính sẵn trong Java. Chỉ so sánh
+    // timestamp, không cộng ngày trong SQL, nên chạy giống nhau trên Postgres lẫn H2 của test.
+    @Query("select distinct r.termLengthDays from Product p join p.consignmentReceipt r "
             + "where p.status = com.rehome.rehome.entity.enums.ProductStatus.ON_SALE "
             + "and p.currentTerm <= r.maxRenewals")
-    List<Product> findOnSaleNotYetFinalTerm();
+    List<Integer> findTermLengthsOfOnSaleNotYetFinalTerm();
+
+    @Query("select p from Product p join fetch p.consignmentReceipt r "
+            + "where p.status = com.rehome.rehome.entity.enums.ProductStatus.ON_SALE "
+            + "and p.currentTerm <= r.maxRenewals "
+            + "and r.termLengthDays = :termLengthDays "
+            + "and p.termStartedAt <= :startedAtOrBefore")
+    List<Product> findOnSaleNotYetFinalTermStartedBy(@Param("termLengthDays") Integer termLengthDays,
+                                                     @Param("startedAtOrBefore") Instant startedAtOrBefore);
 
     List<Product> findAllByStatusAndEndOfTermDeadlineBefore(ProductStatus status, Instant deadline);
 

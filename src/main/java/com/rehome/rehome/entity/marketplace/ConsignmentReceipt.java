@@ -13,7 +13,10 @@
     import org.hibernate.type.SqlTypes;
 
     @Entity
-    @Table(name = "consignment_receipts")
+    @Table(name = "consignment_receipts", indexes = {
+            // Truy vấn con "biên nhận mới nhất của phiếu" trong ConsignmentFormRepository
+            @Index(name = "idx_consignment_receipts_form_created", columnList = "consignment_form_id, created_at")
+    })
     @Getter
     @Setter
     @NoArgsConstructor

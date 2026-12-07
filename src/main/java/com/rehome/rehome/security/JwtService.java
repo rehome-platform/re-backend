@@ -2,6 +2,7 @@ package com.rehome.rehome.security;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
@@ -23,6 +24,11 @@ public class JwtService {
 
     @Value("${app.jwt.access-token-expiration-ms}")
     private long accessTokenExpirationMs;
+
+    // Khóa ký và parser chỉ phụ thuộc jwtSecret (không đổi khi app chạy) nên tạo một lần rồi dùng lại,
+    // thay vì decode base64 + dựng parser ở mỗi request. Tạo lười ở lần dùng đầu tiên.
+    private volatile SecretKey signingKey;
+    private volatile JwtParser parser;
 
     public String generateAccessToken(UserDetails userDetails) {
         Map<String, Object> claims = new HashMap<>();
@@ -61,16 +67,29 @@ public class JwtService {
     }
 
     private Claims extractAllClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(getSigningKey())
-                .build()
+        return getParser()
                 .parseSignedClaims(token)
                 .getPayload();
+    }
+
+    /**
+     * Kiểm chữ ký và giải mã token MỘT lần. Ném đúng các exception như extractEmail
+     * (ExpiredJwtException, JwtException, IllegalArgumentException) để filter dùng lại Claims
+     * cho cả email lẫn hạn token, thay vì giải mã 3 lần mỗi request.
+     */
+    public Claims parseClaims(String token) {
+        return extractAllClaims(token);
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String email = extractEmail(token);
         return (email.equals(userDetails.getUsername())) && !isTokenExpired(token);
+    }
+
+    /** Như isTokenValid(String, UserDetails) nhưng dùng Claims đã giải mã sẵn từ parseClaims. */
+    public boolean isTokenValid(Claims claims, UserDetails userDetails) {
+        final String email = claims.getSubject();
+        return (email.equals(userDetails.getUsername())) && !claims.getExpiration().before(new Date());
     }
 
     public boolean isTokenExpired(String token) {
@@ -82,7 +101,23 @@ public class JwtService {
     }
 
     private SecretKey getSigningKey() {
-        byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
-        return Keys.hmacShaKeyFor(keyBytes);
+        SecretKey key = signingKey;
+        if (key == null) {
+            byte[] keyBytes = Decoders.BASE64.decode(jwtSecret);
+            key = Keys.hmacShaKeyFor(keyBytes);
+            signingKey = key;
+        }
+        return key;
+    }
+
+    private JwtParser getParser() {
+        JwtParser p = parser;
+        if (p == null) {
+            p = Jwts.parser()
+                    .verifyWith(getSigningKey())
+                    .build();
+            parser = p;
+        }
+        return p;
     }
 }

@@ -14,17 +14,18 @@ import com.rehome.rehome.dto.request.OpenDegradedItemCaseRequest;
 import com.rehome.rehome.dto.response.DegradedItemCaseDetailResponse;
 import com.rehome.rehome.dto.response.DegradedItemCaseResponse;
 import com.rehome.rehome.entity.auth.Account;
+import com.rehome.rehome.component.DegradedCompensationCalculator;
+import com.rehome.rehome.entity.enums.DegradedItemCaseSource;
 import com.rehome.rehome.entity.enums.DegradedItemCaseStatus;
 import com.rehome.rehome.entity.enums.DegradedItemChoice;
 import com.rehome.rehome.entity.enums.ProductStatus;
-import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.DegradedItemCase;
+import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
 import com.rehome.rehome.entity.marketplace.ReturnRequestPhoto;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.BadRequestException;
-import com.rehome.rehome.exception.ConflictException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.repository.DegradedItemCaseRepository;
 import com.rehome.rehome.repository.ProductRepository;
@@ -58,8 +59,11 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
     private final DegradedCompensationService degradedCompensationService;
     private final ReturnRequestPhotoRepository returnRequestPhotoRepository;
     private final SystemConfigReader systemConfigReader;
-    private final com.rehome.rehome.repository.ReturnRequestRepository returnRequestRepository;
 
+    /**
+     * Mở ca STORAGE: món hỏng khi đang bảo quản. Chỉ nhận món ON_SALE; hàng trả về báo hỏng
+     * qua POST /return-requests/{id}/item-action (action = DEGRADED), không qua đây.
+     */
     @Override
     @Transactional
     public DegradedItemCaseDetailResponse open(Account moderator, OpenDegradedItemCaseRequest request) {
@@ -69,59 +73,81 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
         if (moderator.getWarehouse() == null) {
             throw new AppException(ErrorCode.MODERATOR_NO_WAREHOUSE);
         }
+        validateEvidence(request.getPhotos(), request.getNotes());
 
-        ReturnRequest pendingReturn = returnRequestRepository
-                .findLatestReturnsByProductIds(List.of(request.getProductId())).stream().findFirst()
-                .flatMap(reference -> returnRequestRepository.findByIdForUpdate(reference.getReturnRequestId()))
-                .orElse(null);
         Product product = productRepository.findByIdForUpdate(request.getProductId())
                 .orElseThrow(() -> new AppException(ErrorCode.PRODUCT_NOT_FOUND));
 
         if (!product.getWarehouse().getId().equals(moderator.getWarehouse().getId())) {
             throw new AppException(ErrorCode.PRODUCT_NOT_IN_YOUR_WAREHOUSE);
         }
-        if (degradedItemCaseRepository.existsByProduct_IdAndChoiceIsNull(product.getId())) {
-            throw new ConflictException(
-                    "Sản phẩm đã có ca xử lý hàng xuống cấp đang chờ quyết định.", "DEGRADED_ITEM_CASE_ALREADY_OPEN");
-        }
-        if (product.getStatus() != ProductStatus.ON_SALE && product.getStatus() != ProductStatus.RETURNED) {
+        requireNoOpenCase(product);
+        if (product.getStatus() != ProductStatus.ON_SALE) {
             throw new AppException(ErrorCode.DEGRADED_ITEM_CASE_PRODUCT_NOT_ON_SALE);
         }
 
-        BigDecimal compensationAmount = product.getCurrentPrice()
-                .subtract(product.getCurrentPrice().multiply(commissionRateForTerm(product)))
-                .setScale(2, RoundingMode.HALF_UP);
+        DegradedItemCase degradedCase = createCase(moderator, product, DegradedItemCaseSource.STORAGE,
+                null, null, request.getPhotos(), request.getNotes());
+        return toDetailResponse(degradedCase);
+    }
 
+    @Override
+    @Transactional
+    public DegradedItemCase openForReturn(Account moderator, ReturnRequest returnRequest, OrderItem orderItem,
+                                          List<String> photos, String notes) {
+        validateEvidence(photos, notes);
+        Product product = productRepository.findByIdForUpdate(orderItem.getProduct().getId())
+                .orElseThrow(() -> new AppException(ErrorCode.PRODUCT_NOT_FOUND));
+        requireNoOpenCase(product);
+        return createCase(moderator, product, DegradedItemCaseSource.RETURN_SHIPPING,
+                returnRequest, orderItem, photos, notes);
+    }
+
+    /** Mọi đường mở ca: 2–5 ảnh + nhận xét bắt buộc. */
+    private static void validateEvidence(List<String> photos, String notes) {
+        long validPhotos = photos == null ? 0 : photos.stream().filter(StringUtils::hasText).count();
+        if (photos == null || validPhotos != photos.size() || validPhotos < 2 || validPhotos > 5) {
+            throw new AppException(ErrorCode.DEGRADED_ITEM_CASE_PHOTOS_INVALID);
+        }
+        if (!StringUtils.hasText(notes)) {
+            throw new AppException(ErrorCode.DEGRADED_ITEM_CASE_NOTES_REQUIRED);
+        }
+    }
+
+    private void requireNoOpenCase(Product product) {
+        if (degradedItemCaseRepository.existsOpenByProductId(product.getId())) {
+            throw new AppException(ErrorCode.DEGRADED_ITEM_CASE_ALREADY_OPEN);
+        }
+    }
+
+    private DegradedItemCase createCase(Account moderator, Product product, DegradedItemCaseSource source,
+                                        ReturnRequest returnRequest, OrderItem orderItem,
+                                        List<String> photos, String notes) {
         DegradedItemCase degradedCase = DegradedItemCase.builder()
                 .product(product)
                 .moderator(moderator)
-                .compensationAmount(compensationAmount)
-                .notes(request.getNotes())
-                .photos(request.getPhotos() == null ? List.of() : request.getPhotos())
+                .source(source)
+                .returnRequest(returnRequest)
+                .compensationAmount(DegradedCompensationCalculator.compensationAmount(source, product, orderItem))
+                .notes(notes.trim())
+                .photos(new java.util.ArrayList<>(photos))
                 .decisionDeadline(Instant.now().plus(Duration.ofDays(decisionDeadlineDays())))
                 .build();
-
-        if (product.getStatus() == ProductStatus.RETURNED && pendingReturn != null
-                && pendingReturn.getStatus() == com.rehome.rehome.entity.enums.ReturnRequestStatus.VALID
-                && pendingReturn.getItemAction() == null) {
-            degradedCase.setReturnRequest(pendingReturn);
-            pendingReturn.setDegraded(true);
-            returnRequestRepository.save(pendingReturn);
-        }
-
         degradedItemCaseRepository.save(degradedCase);
-        businessNotifications.send(product.getMember(), NotificationType.TERM_EXPIRY, "Cần chọn phương án cho món xuống cấp",
-                "Món " + product.getName() + ": vui lòng chọn phương án trước hạn "
-                        + NotificationFormatting.deadline(degradedCase.getDecisionDeadline()) + ".", NotificationTargetType.DEGRADED_ITEM_CASE, degradedCase.getId());
 
         product.setStatus(ProductStatus.WAREHOUSE);
         productRepository.save(product);
 
-        auditLogger.logWarehouseOp(moderator, product.getWarehouse(), WarehouseAuditGroup.INVENTORY,
-                "OPEN_DEGRADED_CASE", "DEGRADED_ITEM_CASE", degradedCase.getId().toString(), "OPENED",
-                product.getId());
+        businessNotifications.send(product.getMember(), NotificationType.DEGRADED_ITEM,
+                "Cần chọn phương án cho món xuống cấp",
+                "Món " + product.getName() + ": vui lòng chọn phương án trước hạn "
+                        + NotificationFormatting.deadline(degradedCase.getDecisionDeadline()) + ".",
+                NotificationTargetType.DEGRADED_ITEM_CASE, degradedCase.getId());
 
-        return toDetailResponse(degradedCase);
+        auditLogger.logWarehouseOp(moderator, product.getWarehouse(), WarehouseAuditGroup.INVENTORY,
+                "OPEN_DEGRADED_CASE", "DEGRADED_ITEM_CASE", degradedCase.getId().toString(), source.name(),
+                product.getId());
+        return degradedCase;
     }
 
     private int decisionDeadlineDays() {
@@ -130,13 +156,10 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
                 SystemConfigKeys.DEFAULT_DEGRADED_ITEM_DECISION_DAYS);
     }
 
-    private BigDecimal commissionRateForTerm(Product product) {
-        ConsignmentReceipt receipt = product.getConsignmentReceipt();
-        return switch (product.getCurrentTerm()) {
-            case 1 -> receipt.getCommissionRateTerm1();
-            case 2 -> receipt.getCommissionRateTerm2();
-            default -> receipt.getCommissionRateTerm3();
-        };
+    private int counterPickupDays() {
+        int configured = systemConfigReader.getInt(
+                SystemConfigKeys.COUNTER_PICKUP_DAYS, SystemConfigKeys.DEFAULT_COUNTER_PICKUP_DAYS);
+        return configured > 0 ? configured : SystemConfigKeys.DEFAULT_COUNTER_PICKUP_DAYS;
     }
 
     @Override
@@ -182,9 +205,13 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
         }
         productRepository.save(product);
 
+        Instant decidedAt = Instant.now();
         degradedCase.setChoice(choice);
         degradedCase.setPaidAmount(paidAmount);
-        degradedCase.setDecidedAt(Instant.now());
+        degradedCase.setDecidedAt(decidedAt);
+        if (choice == DegradedItemChoice.PARTIAL_WITH_ITEM_BACK) {
+            degradedCase.setPickupDeadline(decidedAt.plus(Duration.ofDays(counterPickupDays())));
+        }
         degradedItemCaseRepository.save(degradedCase);
 
         degradedCompensationService.payout(degradedCase, paidAmount);
@@ -307,7 +334,8 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
                 .receivedAt(c.getCreatedAt())
                 .decidedAt(c.getDecidedAt())
                 .decisionDeadline(c.getDecisionDeadline())
-                .pickupDeadline(null)
+                .pickupDeadline(c.getPickupDeadline())
+                .source(c.resolvedSource().name())
                 .autoDecided(c.getChoice() == DegradedItemChoice.UNCLAIMED)
                 .pickedUpAt(c.getPickedUpAt())
                 .status(c.getChoice() == null

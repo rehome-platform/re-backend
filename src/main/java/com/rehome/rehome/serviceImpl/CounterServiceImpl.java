@@ -210,7 +210,7 @@ public class CounterServiceImpl implements CounterService {
         DegradedItemCase degradedCase = degradedItemCaseRepository.findById(refId)
                 .filter(c -> c.getProduct().getMember().getId().equals(accountId))
                 .filter(c -> c.getChoice() == DegradedItemChoice.PARTIAL_WITH_ITEM_BACK)
-                .filter(c -> c.getPickedUpAt() == null && !c.isItemDonated())
+                .filter(c -> c.getPickedUpAt() == null && !c.isItemDonated() && c.getPickupExpiredAt() == null)
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
         requireHandoverWarehouse(moderator, degradedCase.getProduct().getWarehouse());

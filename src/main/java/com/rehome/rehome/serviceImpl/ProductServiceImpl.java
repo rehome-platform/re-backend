@@ -514,7 +514,8 @@ public class ProductServiceImpl implements ProductService {
                                     && d.getTakenBackAt() == null).orElse(null);
                     degradedCase = degradedItemCaseRepository.findFirstByProduct_IdOrderByCreatedAtDesc(productId)
                             .filter(c -> c.getChoice() == DegradedItemChoice.PARTIAL_WITH_ITEM_BACK
-                                    && c.getPickedUpAt() == null && !c.isItemDonated()).orElse(null);
+                                    && c.getPickedUpAt() == null && !c.isItemDonated()
+                                    && c.getPickupExpiredAt() == null).orElse(null);
                     if (degradedCase != null && (decision == null
                             || degradedCase.getDecidedAt().isAfter(decision.getDecidedAt()))) {
                         decision = null;

@@ -91,7 +91,7 @@ class DegradedItemCaseLifecycleServiceImplTest {
     // ==================== nhắc nhở cách 7 ngày ====================
 
     @Test
-    @DisplayName("ca đến hạn nhắc -> gửi thông báo TERM_EXPIRY, deep-link DEGRADED_ITEM_CASE, cập nhật lastReminderSentAt")
+    @DisplayName("ca đến hạn nhắc -> gửi thông báo DEGRADED_ITEM, deep-link DEGRADED_ITEM_CASE, cập nhật lastReminderSentAt")
     void sendReminders_dueCase_notifiesAndUpdatesLastReminder() {
         DegradedItemCase degradedCase = caseFor(Instant.now().plus(10, ChronoUnit.DAYS), null);
         when(degradedItemCaseRepository.findDueForReminder(any(), any())).thenReturn(List.of(degradedCase));
@@ -101,7 +101,7 @@ class DegradedItemCaseLifecycleServiceImplTest {
         Instant after = Instant.now();
 
         verify(notificationService).notify(
-                eq(seller), eq(NotificationType.TERM_EXPIRY), any(), any(),
+                eq(seller), eq(NotificationType.DEGRADED_ITEM), any(), any(),
                 eq(NotificationTargetType.DEGRADED_ITEM_CASE), eq(degradedCase.getId()), isNull());
 
         assertThat(degradedCase.getLastReminderSentAt()).isBetween(before, after);
@@ -231,5 +231,80 @@ class DegradedItemCaseLifecycleServiceImplTest {
 
         verify(productRepository, never()).save(any());
         verify(degradedCompensationService, never()).payout(any(), any());
+    }
+
+    // ==================== B49 mục 5: chọn nhận lại món mà không đến lấy ====================
+
+    private DegradedItemCase partialCase(Instant pickupDeadline) {
+        product.setStatus(ProductStatus.WITHDRAWN);
+        return DegradedItemCase.builder().id(UUID.randomUUID()).product(product)
+                .choice(DegradedItemChoice.PARTIAL_WITH_ITEM_BACK)
+                .compensationAmount(COMPENSATION).paidAmount(new BigDecimal("135000.00"))
+                .decidedAt(Instant.now().minus(8, ChronoUnit.DAYS))
+                .pickupDeadline(pickupDeadline).build();
+    }
+
+    @Test
+    @DisplayName("sắp tới pickupDeadline -> nhắc 1 lần (DEGRADED_ITEM), ghi pickupReminderSentAt")
+    void pickupReminder_sentOnceAndStamped() {
+        DegradedItemCase degradedCase = partialCase(Instant.now().plus(12, ChronoUnit.HOURS));
+        when(degradedItemCaseRepository.findPickupDueForReminder(any(), any())).thenReturn(List.of(degradedCase));
+
+        service.processRemindersAndDeadlines();
+
+        verify(businessNotifications).send(eq(seller), eq(NotificationType.DEGRADED_ITEM),
+                eq("Sắp hết hạn nhận lại món xuống cấp"), any(),
+                eq(NotificationTargetType.DEGRADED_ITEM_CASE), eq(degradedCase.getId()));
+        assertThat(degradedCase.getPickupReminderSentAt()).isNotNull();
+        verify(degradedItemCaseRepository).save(degradedCase);
+    }
+
+    @Test
+    @DisplayName("cửa sổ nhắc lấy món = (now, now + 1 ngày]")
+    void pickupReminder_windowIsOneDay() {
+        service.processRemindersAndDeadlines();
+
+        ArgumentCaptor<Instant> now = ArgumentCaptor.forClass(Instant.class);
+        ArgumentCaptor<Instant> until = ArgumentCaptor.forClass(Instant.class);
+        verify(degradedItemCaseRepository).findPickupDueForReminder(now.capture(), until.capture());
+        assertThat(java.time.Duration.between(now.getValue(), until.getValue())).isEqualTo(java.time.Duration.ofDays(1));
+    }
+
+    @Test
+    @DisplayName("quá pickupDeadline chưa lấy -> product UNCLAIMED/DEGRADED_NOT_PICKED_UP, giữ tiền đã đền, thông báo")
+    void missedPickup_marksUnclaimed_keepsPartialPayment() {
+        DegradedItemCase degradedCase = partialCase(Instant.now().minus(1, ChronoUnit.HOURS));
+        when(degradedItemCaseRepository.findPickupOverdue(any())).thenReturn(List.of(degradedCase));
+        when(degradedItemCaseRepository.findByIdForUpdate(degradedCase.getId())).thenReturn(Optional.of(degradedCase));
+        when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(product));
+
+        service.processRemindersAndDeadlines();
+
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.UNCLAIMED);
+        assertThat(product.getUnclaimedReason())
+                .isEqualTo(com.rehome.rehome.entity.enums.UnclaimedReason.DEGRADED_NOT_PICKED_UP);
+        assertThat(degradedCase.getPickupExpiredAt()).isNotNull();
+        assertThat(degradedCase.getPaidAmount()).isEqualByComparingTo("135000");
+        assertThat(degradedCase.getChoice()).isEqualTo(DegradedItemChoice.PARTIAL_WITH_ITEM_BACK);
+        verify(degradedCompensationService, never()).payout(any(), any());
+        verify(businessNotifications).send(eq(seller), eq(NotificationType.DEGRADED_ITEM),
+                eq("Quá hạn nhận lại món xuống cấp"), any(),
+                eq(NotificationTargetType.DEGRADED_ITEM_CASE), eq(degradedCase.getId()));
+    }
+
+    @Test
+    @DisplayName("khoá lại thấy món vừa được lấy -> bỏ qua, không chuyển vô thừa nhận")
+    void missedPickup_pickedUpMeanwhile_skips() {
+        DegradedItemCase degradedCase = partialCase(Instant.now().minus(1, ChronoUnit.HOURS));
+        DegradedItemCase locked = partialCase(degradedCase.getPickupDeadline());
+        locked.setPickedUpAt(Instant.now());
+        when(degradedItemCaseRepository.findPickupOverdue(any())).thenReturn(List.of(degradedCase));
+        when(degradedItemCaseRepository.findByIdForUpdate(degradedCase.getId())).thenReturn(Optional.of(locked));
+
+        service.processRemindersAndDeadlines();
+
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.WITHDRAWN);
+        assertThat(locked.getPickupExpiredAt()).isNull();
+        verify(productRepository, never()).save(any());
     }
 }

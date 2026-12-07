@@ -45,4 +45,7 @@ public class DegradedItemCaseDetailResponse {
     private String status;
 
     private String decision;
+
+    /** RETURN_SHIPPING (hỏng khi trả về) | STORAGE (hỏng khi bảo quản). */
+    private String source;
 }

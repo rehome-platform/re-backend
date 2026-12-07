@@ -101,7 +101,8 @@ public class ProductMapper {
                         dc.getId(), (dc.getChoice() == null ? DegradedItemCaseStatus.PENDING_DECISION
                                 : DegradedItemCaseStatus.DECIDED).name(), dc.getDecisionDeadline(),
                         dc.getChoice() == null ? null : dc.getChoice().name(), dc.getPickedUpAt(),
-                        dc.getPaidAmount(), dc.getDecidedAt()))
+                        dc.getPaidAmount(), dc.getDecidedAt(), dc.resolvedSource().name(),
+                        dc.getPickupDeadline()))
                 .receiptId(currentReceiptId(r, d))
                 .freeWithdrawalWindowDays(r.getFreeWithdrawalWindowDays())
                 .withdrawalFee(r.getWithdrawalFee())

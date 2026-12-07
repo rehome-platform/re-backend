@@ -1,6 +1,7 @@
 package com.rehome.rehome.entity.marketplace;
 
 import com.rehome.rehome.entity.auth.Account;
+import com.rehome.rehome.entity.enums.DegradedItemCaseSource;
 import com.rehome.rehome.entity.enums.DegradedItemChoice;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
@@ -67,12 +68,37 @@ public class DegradedItemCase {
     @Column(name = "decision_deadline", nullable = true)
     private Instant decisionDeadline;
 
+    /**
+     * RETURN_SHIPPING (hỏng khi trả về) | STORAGE (hỏng khi bảo quản). Nullable chỉ vì các ca cũ
+     * trước B49; đọc qua {@link #resolvedSource()}.
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "source", nullable = true, length = 32)
+    private DegradedItemCaseSource source;
+
+    /** PARTIAL_WITH_ITEM_BACK: hạn đến quầy lấy món = decidedAt + counter_pickup_days. */
+    @Column(name = "pickup_deadline", nullable = true)
+    private Instant pickupDeadline;
+
+    @Column(name = "pickup_reminder_sent_at", nullable = true)
+    private Instant pickupReminderSentAt;
+
+    /** Job đánh dấu quá hạn lấy món (món chuyển UNCLAIMED / DEGRADED_NOT_PICKED_UP). */
+    @Column(name = "pickup_expired_at", nullable = true)
+    private Instant pickupExpiredAt;
+
     @Column(name = "last_reminder_sent_at", nullable = true)
     private Instant lastReminderSentAt;
 
     @Column(nullable = false)
     @org.hibernate.annotations.ColumnDefault("false")
     private boolean itemDonated;
+
+    /** Nguồn của ca; ca cũ chưa ghi source thì suy ra từ việc có gắn yêu cầu trả hàng hay không. */
+    public DegradedItemCaseSource resolvedSource() {
+        if (source != null) return source;
+        return returnRequest != null ? DegradedItemCaseSource.RETURN_SHIPPING : DegradedItemCaseSource.STORAGE;
+    }
 
     @PrePersist
     private void onCreate() {

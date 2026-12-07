@@ -1814,6 +1814,8 @@ public class OrderServiceImpl implements OrderService {
             case RELIST -> ProductStatus.ON_SALE;
             case RETURN_TO_SELLER -> ProductStatus.WITHDRAWN;
             case DISCARD -> ProductStatus.DESTROYED;
+            // Báo hỏng mở ca xuống cấp (DegradedItemCaseService.openForReturn), không đổi trạng thái ở đây.
+            case DEGRADED -> throw new IllegalStateException("DEGRADED đi qua quy trình ca xuống cấp.");
         };
 
         for (OrderItem item : orderItemRepository.findAllByOrder_Id(orderId)) {

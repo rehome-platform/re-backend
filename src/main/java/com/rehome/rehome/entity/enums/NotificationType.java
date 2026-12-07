@@ -31,5 +31,8 @@ public enum NotificationType {
 
     MEMBERSHIP_EVENT,
 
-    VOUCHER_ISSUED
+    VOUCHER_ISSUED,
+
+    // Ca hàng xuống cấp: mở ca, nhắc chọn cách đền, nhắc/quá hạn đến lấy món (B49)
+    DEGRADED_ITEM
 }

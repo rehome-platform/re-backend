@@ -100,7 +100,8 @@ public class ProductMapper {
                         : new MyProductResponse.DegradedCaseRef(
                         dc.getId(), (dc.getChoice() == null ? DegradedItemCaseStatus.PENDING_DECISION
                                 : DegradedItemCaseStatus.DECIDED).name(), dc.getDecisionDeadline(),
-                        dc.getChoice() == null ? null : dc.getChoice().name(), dc.getPickedUpAt()))
+                        dc.getChoice() == null ? null : dc.getChoice().name(), dc.getPickedUpAt(),
+                        dc.getPaidAmount(), dc.getDecidedAt()))
                 .receiptId(currentReceiptId(r, d))
                 .freeWithdrawalWindowDays(r.getFreeWithdrawalWindowDays())
                 .withdrawalFee(r.getWithdrawalFee())

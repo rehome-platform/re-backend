@@ -89,7 +89,8 @@ public class MyProductResponse {
                            BigDecimal commissionRateApplied, Short orderedTerm, Instant orderedAt,
                            Instant payoutDueAt, Instant payoutAt) {}
     public record WithdrawalRef(UUID id, String status, Instant pickupDeadline) {}
-    public record DegradedCaseRef(UUID id, String status, Instant decisionDeadline, String decision, Instant pickedUpAt) {}
+    public record DegradedCaseRef(UUID id, String status, Instant decisionDeadline, String decision, Instant pickedUpAt,
+                                  BigDecimal paidAmount, Instant decidedAt) {}
     public record PriceChange(Instant changedAt, BigDecimal oldPrice, BigDecimal newPrice) {}
     public record TermInfo(int term, BigDecimal price, BigDecimal commissionRate) {}
 }

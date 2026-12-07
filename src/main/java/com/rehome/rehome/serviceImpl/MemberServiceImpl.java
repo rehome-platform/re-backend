@@ -47,6 +47,7 @@ public class MemberServiceImpl implements MemberService {
                 .memberCode(memberProfile.getMemberCode())
                 .createdAt(account.getCreatedAt())
                 .emailVerified(account.isEmailVerified())
+                .hasPassword(account.getPasswordHash() != null)
                 .build();
     }
 

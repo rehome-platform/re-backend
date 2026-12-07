@@ -1,5 +1,6 @@
 package com.rehome.rehome.serviceImpl;
 
+import com.rehome.rehome.component.BusinessNotifications;
 import com.rehome.rehome.entity.enums.DegradedItemChoice;
 import com.rehome.rehome.entity.enums.NotificationTargetType;
 import com.rehome.rehome.entity.enums.NotificationType;
@@ -8,6 +9,7 @@ import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.repository.DegradedItemCaseRepository;
 import com.rehome.rehome.repository.ProductRepository;
+import com.rehome.rehome.service.DegradedCompensationService;
 import com.rehome.rehome.service.NotificationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,9 +23,11 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -41,12 +46,15 @@ class DegradedItemCaseLifecycleServiceImplTest {
     @Mock DegradedItemCaseRepository degradedItemCaseRepository;
     @Mock ProductRepository productRepository;
     @Mock NotificationService notificationService;
+    @Mock BusinessNotifications businessNotifications;
+    @Mock DegradedCompensationService degradedCompensationService;
 
     @InjectMocks
     DegradedItemCaseLifecycleServiceImpl service;
 
     static final long REMINDER_INTERVAL_DAYS = 7;
     static final String PRODUCT_ID = "Q7-AK-000845";
+    static final BigDecimal COMPENSATION = new BigDecimal("270000.00");
 
     com.rehome.rehome.entity.auth.Account seller;
     Product product;
@@ -66,7 +74,18 @@ class DegradedItemCaseLifecycleServiceImplTest {
 
     private DegradedItemCase caseFor(Instant decisionDeadline, Instant lastReminderSentAt) {
         return DegradedItemCase.builder().id(UUID.randomUUID()).product(product)
+                .compensationAmount(COMPENSATION)
                 .decisionDeadline(decisionDeadline).lastReminderSentAt(lastReminderSentAt).build();
+    }
+
+    /** Ca quá hạn được query trả về và khoá lại trả về chính nó. */
+    private DegradedItemCase overdueCase() {
+        DegradedItemCase degradedCase = caseFor(Instant.now().minus(1, ChronoUnit.HOURS), null);
+        when(degradedItemCaseRepository.findAllByChoiceIsNullAndDecisionDeadlineBefore(any()))
+                .thenReturn(List.of(degradedCase));
+        when(degradedItemCaseRepository.findByIdForUpdate(degradedCase.getId()))
+                .thenReturn(Optional.of(degradedCase));
+        return degradedCase;
     }
 
     // ==================== nhắc nhở cách 7 ngày ====================
@@ -114,20 +133,19 @@ class DegradedItemCaseLifecycleServiceImplTest {
                         after.minus(REMINDER_INTERVAL_DAYS, ChronoUnit.DAYS).plusSeconds(2));
     }
 
-    // ==================== quá hạn chọn phương án -> vô thừa nhận ====================
+    // ==================== quá hạn chọn phương án -> ReHome tự đền 100% ====================
 
     @Test
-    @DisplayName("quá decisionDeadline mà choice vẫn null -> choice=UNCLAIMED, product.status=UNCLAIMED")
+    @DisplayName("quá decisionDeadline mà choice vẫn null -> choice=UNCLAIMED, paidAmount=100%, product UNCLAIMED/DEGRADED_NO_DECISION")
     void markUnclaimed_overdueCase_setsChoiceAndProductStatus() {
-        DegradedItemCase degradedCase = caseFor(Instant.now().minus(1, ChronoUnit.HOURS), null);
-        when(degradedItemCaseRepository.findAllByChoiceIsNullAndDecisionDeadlineBefore(any()))
-                .thenReturn(List.of(degradedCase));
+        DegradedItemCase degradedCase = overdueCase();
 
         Instant before = Instant.now();
         service.processRemindersAndDeadlines();
         Instant after = Instant.now();
 
         assertThat(degradedCase.getChoice()).isEqualTo(DegradedItemChoice.UNCLAIMED);
+        assertThat(degradedCase.getPaidAmount()).isEqualByComparingTo(COMPENSATION);
         assertThat(degradedCase.getDecidedAt()).isBetween(before, after);
         verify(degradedItemCaseRepository).save(degradedCase);
 
@@ -138,10 +156,80 @@ class DegradedItemCaseLifecycleServiceImplTest {
     }
 
     @Test
+    @DisplayName("quá hạn -> cộng ví 100% compensationAmount qua DegradedCompensationService (kèm đối ứng quỹ)")
+    void markUnclaimed_overdueCase_paysFullCompensation() {
+        DegradedItemCase degradedCase = overdueCase();
+
+        service.processRemindersAndDeadlines();
+
+        verify(degradedCompensationService).payout(degradedCase, COMPENSATION);
+    }
+
+    @Test
+    @DisplayName("quá hạn -> báo người ký gửi đã đền 100%, deep-link DEGRADED_ITEM_CASE")
+    void markUnclaimed_overdueCase_notifiesSeller() {
+        DegradedItemCase degradedCase = overdueCase();
+
+        service.processRemindersAndDeadlines();
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(businessNotifications).send(eq(seller), eq(NotificationType.WALLET_EVENT),
+                eq("ReHome đã đền 100% cho món hàng xuống cấp"), body.capture(),
+                eq(NotificationTargetType.DEGRADED_ITEM_CASE), eq(degradedCase.getId()));
+        assertThat(body.getValue())
+                .startsWith("Bạn chưa chọn cách đền cho \"Áo khoác Uniqlo\" trước ")
+                .contains("ReHome đã đền 100% (270.000 đ) vào ví, món hàng thuộc về ReHome.");
+    }
+
+    @Test
+    @DisplayName("khoá lại thấy Member vừa chốt (choice != null) -> bỏ qua, không trả tiền")
+    void markUnclaimed_decidedMeanwhile_skips() {
+        DegradedItemCase degradedCase = overdueCase();
+        DegradedItemCase locked = DegradedItemCase.builder().id(degradedCase.getId()).product(product)
+                .compensationAmount(COMPENSATION).choice(DegradedItemChoice.FULL_COMPENSATION)
+                .paidAmount(COMPENSATION).build();
+        when(degradedItemCaseRepository.findByIdForUpdate(degradedCase.getId())).thenReturn(Optional.of(locked));
+
+        service.processRemindersAndDeadlines();
+
+        assertThat(locked.getChoice()).isEqualTo(DegradedItemChoice.FULL_COMPENSATION);
+        verify(degradedCompensationService, never()).payout(any(), any());
+        verify(productRepository, never()).save(any());
+        verify(businessNotifications, never()).send(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("ca đã có paidAmount > 0 -> không trả lần 2")
+    void markUnclaimed_alreadyPaid_skips() {
+        DegradedItemCase degradedCase = overdueCase();
+        degradedCase.setPaidAmount(COMPENSATION);
+
+        service.processRemindersAndDeadlines();
+
+        assertThat(degradedCase.getChoice()).isNull();
+        verify(degradedCompensationService, never()).payout(any(), any());
+        verify(productRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("chạy job lần 2 (query đã lọc choice null nên không còn ca) -> không cộng thêm")
+    void markUnclaimed_secondRun_doesNotPayAgain() {
+        DegradedItemCase degradedCase = overdueCase();
+        service.processRemindersAndDeadlines();
+
+        when(degradedItemCaseRepository.findAllByChoiceIsNullAndDecisionDeadlineBefore(any()))
+                .thenReturn(List.of());
+        service.processRemindersAndDeadlines();
+
+        verify(degradedCompensationService, times(1)).payout(degradedCase, COMPENSATION);
+    }
+
+    @Test
     @DisplayName("không ca nào quá hạn -> không đổi gì")
     void markUnclaimed_none_doesNothing() {
         service.processRemindersAndDeadlines();
 
         verify(productRepository, never()).save(any());
+        verify(degradedCompensationService, never()).payout(any(), any());
     }
 }

@@ -105,6 +105,32 @@ class MemberServiceImplTest {
     }
 
     @Test
+    void getMemberProfile_hasPasswordTrue_whenPasswordHashSet() {
+        givenAccountAndProfileExist();
+        when(account.getPasswordHash()).thenReturn("$2a$10$hash");
+
+        assertThat(service.getMemberProfile(EMAIL).isHasPassword()).isTrue();
+    }
+
+    @Test
+    void getMemberProfile_hasPasswordFalse_forGoogleAccountWithoutPassword() {
+        givenAccountAndProfileExist();
+        when(account.getPasswordHash()).thenReturn(null);
+
+        assertThat(service.getMemberProfile(EMAIL).isHasPassword()).isFalse();
+    }
+
+    @Test
+    void getMemberProfile_serializesHasPasswordJsonField() throws Exception {
+        givenAccountAndProfileExist();
+
+        String json = new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+                .writeValueAsString(service.getMemberProfile(EMAIL));
+
+        assertThat(json).contains("\"hasPassword\":false");
+    }
+
+    @Test
     void getMemberProfileThrowsWhenAccountNotFound() {
         when(accountRepository.findByEmail(EMAIL)).thenReturn(Optional.empty());
 

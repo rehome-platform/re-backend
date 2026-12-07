@@ -13,7 +13,10 @@ import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
 
 @Entity
-@Table(name = "consignment_forms")
+@Table(name = "consignment_forms", indexes = {
+        @Index(name = "idx_consignment_forms_member_status", columnList = "member_id, status"),
+        @Index(name = "idx_consignment_forms_warehouse_status", columnList = "warehouse_id, status")
+})
 @Getter
 @Setter
 @NoArgsConstructor

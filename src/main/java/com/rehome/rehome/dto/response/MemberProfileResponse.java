@@ -20,6 +20,11 @@ public class MemberProfileResponse {
     private String avatarUrl;
     private String memberCode;
     private boolean emailVerified;
+    /**
+     * false với tài khoản Google chưa đặt mật khẩu: mobile hiện "Tạo mật khẩu" (qua luồng OTP
+     * FORGOT_PASSWORD sẵn có) thay cho "Đổi mật khẩu".
+     */
+    private boolean hasPassword;
     private Instant createdAt;
     private String dateOfBirth;
 }

@@ -7,7 +7,9 @@ import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
 
 @Entity
-@Table(name = "shipping_addresss")
+@Table(name = "shipping_addresss", indexes = {
+        @Index(name = "idx_shipping_addresses_member", columnList = "member_id")
+})
 @Getter
 @Setter
 @NoArgsConstructor

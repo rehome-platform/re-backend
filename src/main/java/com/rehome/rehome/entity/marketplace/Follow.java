@@ -8,7 +8,9 @@ import java.util.UUID;
 import lombok.*;
 
 @Entity
-@Table(name = "follows", uniqueConstraints = @UniqueConstraint(name = "uk_follow_pair", columnNames = {"member_id", "organization_id"}))
+@Table(name = "follows", uniqueConstraints = @UniqueConstraint(name = "uk_follow_pair", columnNames = {"member_id", "organization_id"}),
+        // uk_follow_pair bắt đầu bằng member_id nên không dùng được khi tra người theo dõi của một tổ chức
+        indexes = @Index(name = "idx_follows_organization", columnList = "organization_id"))
 @Getter
 @Setter
 @NoArgsConstructor

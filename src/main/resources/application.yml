@@ -56,9 +56,23 @@ spring:
       driver-class-name: org.postgresql.Driver
       username: ${DB_USERNAME:postgres.vpfbafjjimdacmgtejwz}
       password: ${DB_PASSWORD}
+      # Pool kết nối. Giữ đúng mặc định cũ của Hikari (10 kết nối) vì Supabase pooler giới hạn số client;
+      # chỉ thêm keepalive (Hikari 5.1 mặc định TẮT): ping kết nối đang rảnh mỗi 2 phút để pooler/NAT
+      # không âm thầm cắt nó, tránh request đầu tiên sau lúc vắng bị treo vì lấy trúng kết nối đã chết.
+      hikari:
+        maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+        keepalive-time: ${DB_POOL_KEEPALIVE_MS:120000}
 
   # ==================== JPA / HIBERNATE ====================
   jpa:
+    # TẮT open-in-view: kết nối DB chỉ được giữ trong transaction của service, không giữ suốt request.
+    # Khi bật (mặc định của Spring Boot), request nào đã chạm DB rồi mới gọi dịch vụ ngoài (AI try-on tới
+    # 300s, GHN, Gemini, VNPay, Cloudinary) sẽ giữ 1 trong 10 kết nối cả lúc chờ -> vài người thử đồ AI
+    # cùng lúc là cạn pool, cả hệ thống đứng. Hệ quả cần nhớ: entity lấy ra NGOÀI transaction là entity
+    # đã tách session; đọc quan hệ LAZY của nó phải nằm trong @Transactional hoặc nạp sẵn bằng
+    # @EntityGraph / join fetch, nếu không sẽ ném LazyInitializationException.
+    # Khẩn cấp cần bật lại: đặt env JPA_OPEN_IN_VIEW=true trên Azure rồi restart, không cần deploy.
+    open-in-view: ${JPA_OPEN_IN_VIEW:false}
     hibernate:
       ddl-auto: update
     # Log SQL mặc định TẮT (in SQL ra console làm chậm hệ thống khi đông người).
@@ -68,6 +82,15 @@ spring:
       hibernate:
         format_sql: ${FORMAT_SQL:false}
         dialect: org.hibernate.dialect.PostgreSQLDialect
+        # Đọc quan hệ LAZY trong vòng lặp (vd. order.getWarehouse().getName() cho từng đơn) thì Hibernate
+        # nạp gộp tối đa 50 bản ghi bằng một câu "where id in (...)" thay vì 1 câu/dòng (N+1).
+        # Chỉ đổi SỐ câu SELECT, không đổi dữ liệu trả về.
+        default_batch_fetch_size: 50
+        query:
+          # Đệm danh sách IN (...) lên lũy thừa của 2 để Postgres dùng lại kế hoạch truy vấn đã lập.
+          in_clause_parameter_padding: true
+        # KHÔNG bật hibernate.jdbc.batch_size: lỗi ràng buộc khi đó trả về dạng BatchUpdateException với
+        # message khác, mà GlobalExceptionHandler.handleDataIntegrity đọc message để chọn mã lỗi (PHONE_TAKEN...).
 
   # ==================== FEIGN - TIMEOUT GỌI GHN ====================
   # Chỉ áp dụng cho Feign client "ghn" (VNPay giữ nguyên). Mặc định của Feign là 10s kết nối / 60s chờ

@@ -11,7 +11,10 @@ import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
 
 @Entity
-@Table(name = "wallet_transactions")
+@Table(name = "wallet_transactions", indexes = {
+        // Lịch sử ví của Member: lọc theo wallet_id, sắp xếp created_at DESC
+        @Index(name = "idx_wallet_transactions_wallet_created", columnList = "wallet_id, created_at")
+})
 @Getter
 @Setter
 @NoArgsConstructor

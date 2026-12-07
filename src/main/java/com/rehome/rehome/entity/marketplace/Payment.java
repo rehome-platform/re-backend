@@ -9,7 +9,10 @@ import lombok.*;
 import org.hibernate.annotations.ColumnDefault;
 
 @Entity
-@Table(name = "payments")
+@Table(name = "payments", indexes = {
+        // IPN/return của VNPay tra theo mã giao dịch (không unique: một lần trả cho nhiều đơn)
+        @Index(name = "idx_payments_vnp_txn_ref", columnList = "vnp_txn_ref")
+})
 @Getter
 @Setter
 @NoArgsConstructor

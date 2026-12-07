@@ -30,8 +30,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -47,6 +49,9 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
     private final BusinessNotifications businessNotifications;
     private final SystemConfigReader systemConfigReader;
     private final ReConsignNegotiationHistoryRepository negotiationHistoryRepository;
+
+    /** Biên nới của truy vấn ứng viên sang kỳ, xem findTermAdvanceCandidates. */
+    private static final Duration CANDIDATE_SLACK = Duration.ofHours(1);
 
     @Value("${app.end-of-term.take-back-pickup-deadline-days}")
     private long takeBackPickupDeadlineDays;
@@ -66,7 +71,7 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
     }
 
     private void advanceTerms(Instant now) {
-        for (Product product : productRepository.findOnSaleNotYetFinalTerm()) {
+        for (Product product : findTermAdvanceCandidates(now)) {
             ConsignmentReceipt receipt = product.getConsignmentReceipt();
             Instant currentTermDeadline = product.getTermStartedAt()
                     .plus(receipt.getTermLengthDays(), ChronoUnit.DAYS);
@@ -90,6 +95,20 @@ public class EndOfTermLifecycleServiceImpl implements EndOfTermLifecycleService 
                 log.info(">>>> Sang ky moi: productId={}, currentTerm={}", product.getId(), nextTerm);
             }
         }
+    }
+
+    /**
+     * Ứng viên sang kỳ: sản phẩm ON_SALE chưa tới kỳ cuối mà termStartedAt + termLengthDays có thể đã qua.
+     * Mốc lọc được nới thêm CANDIDATE_SLACK nên tập trả về luôn CHỨA mọi sản phẩm đã tới hạn (kể cả lệch
+     * làm tròn micro giây của DB); quyết định cuối cùng vẫn là phép so sánh Java trong advanceTerms.
+     */
+    private List<Product> findTermAdvanceCandidates(Instant now) {
+        List<Product> candidates = new ArrayList<>();
+        for (Integer termLengthDays : productRepository.findTermLengthsOfOnSaleNotYetFinalTerm()) {
+            Instant startedAtOrBefore = now.minus(termLengthDays, ChronoUnit.DAYS).plus(CANDIDATE_SLACK);
+            candidates.addAll(productRepository.findOnSaleNotYetFinalTermStartedBy(termLengthDays, startedAtOrBefore));
+        }
+        return candidates;
     }
 
     private void openEndOfTermDecisions(Instant now) {

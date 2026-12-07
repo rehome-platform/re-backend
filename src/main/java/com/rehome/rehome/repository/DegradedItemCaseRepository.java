@@ -49,8 +49,13 @@ public interface DegradedItemCaseRepository extends JpaRepository<DegradedItemCa
             + "where c.product.id in :productIds and c.choice is null")
     List<DegradedItemCase> findPendingByProductIds(@Param("productIds") List<String> productIds);
 
+    /**
+     * Ca còn cần hiện trên "Hàng của tôi": đang chờ chọn, đã chọn nhận lại nhưng chưa lấy,
+     * hoặc quá hạn đã tự đền 100% (UNCLAIMED) để app hiện "Quá hạn — đã đền 100%".
+     */
     @Query("select c from DegradedItemCase c where c.product.id in :productIds and "
-            + "(c.choice is null or (c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
+            + "(c.choice is null or c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.UNCLAIMED "
+            + "or (c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
             + "and c.pickedUpAt is null and c.itemDonated = false)) order by c.createdAt desc, c.id desc")
     List<DegradedItemCase> findOpenByProductIds(@Param("productIds") List<String> productIds);
 

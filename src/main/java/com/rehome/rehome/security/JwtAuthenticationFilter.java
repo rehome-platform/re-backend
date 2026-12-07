@@ -6,6 +6,7 @@ import com.rehome.rehome.dto.response.ApiResponse;
 import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.AccountStatus;
 import com.rehome.rehome.exception.ErrorCode;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -51,12 +52,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String banReason = null;
 
         try {
-            final String email = jwtService.extractEmail(jwt);
+            // Giải mã token một lần, dùng lại Claims cho cả email lẫn kiểm hạn.
+            final Claims claims = jwtService.parseClaims(jwt);
+            final String email = claims.getSubject();
 
             if (email != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 Account account = (Account) userDetailsService.loadUserByUsername(email);
 
-                if (jwtService.isTokenValid(jwt, account)) {
+                if (jwtService.isTokenValid(claims, account)) {
                     if (account.getStatus() != AccountStatus.ACTIVE) {
                         banned = true;
                         banReason = account.getBanReason();

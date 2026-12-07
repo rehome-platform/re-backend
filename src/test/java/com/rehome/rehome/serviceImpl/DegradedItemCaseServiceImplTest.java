@@ -13,18 +13,15 @@ import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
 import com.rehome.rehome.entity.marketplace.ReturnRequestPhoto;
-import com.rehome.rehome.entity.marketplace.Wallet;
 import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.BadRequestException;
 import com.rehome.rehome.exception.ConflictException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.repository.DegradedItemCaseRepository;
-import com.rehome.rehome.repository.PlatformFundRepository;
 import com.rehome.rehome.repository.ProductRepository;
 import com.rehome.rehome.repository.ReturnRequestPhotoRepository;
-import com.rehome.rehome.repository.WalletRepository;
-import com.rehome.rehome.repository.WalletTransactionRepository;
+import com.rehome.rehome.service.DegradedCompensationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -93,9 +90,7 @@ class DegradedItemCaseServiceImplTest {
     @Mock DegradedItemCaseRepository degradedItemCaseRepository;
     @Mock ReturnRequestPhotoRepository returnRequestPhotoRepository;
     @Mock ProductRepository productRepository;
-    @Mock WalletRepository walletRepository;
-    @Mock WalletTransactionRepository walletTransactionRepository;
-    @Mock PlatformFundRepository platformFundRepository;
+    @Mock DegradedCompensationService degradedCompensationService;
     @Mock com.rehome.rehome.service.SystemConfigReader systemConfigReader;
 
     @Mock private com.rehome.rehome.component.AuditLogger auditLogger;
@@ -333,7 +328,7 @@ class DegradedItemCaseServiceImplTest {
                 () -> service.decide(other, caseId, request("FULL_COMPENSATION")));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_FORBIDDEN);
-        verify(walletRepository, never()).save(any());
+        verify(degradedCompensationService, never()).payout(any(), any());
     }
 
     @Test
@@ -345,7 +340,7 @@ class DegradedItemCaseServiceImplTest {
                 () -> service.decide(seller, caseId, request("PARTIAL_WITH_ITEM_BACK")));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_ALREADY_DECIDED);
-        verify(walletRepository, never()).save(any());
+        verify(degradedCompensationService, never()).payout(any(), any());
     }
 
     @Test
@@ -357,7 +352,7 @@ class DegradedItemCaseServiceImplTest {
                 () -> service.decide(seller, caseId, request("FULL_COMPENSATION")));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DECISION_EXPIRED);
-        verify(walletRepository, never()).save(any());
+        verify(degradedCompensationService, never()).payout(any(), any());
     }
 
     @Test
@@ -370,15 +365,13 @@ class DegradedItemCaseServiceImplTest {
                 () -> service.decide(seller, caseId, request("FULL_COMPENSATION")));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DECISION_EXPIRED);
-        verify(walletRepository, never()).save(any());
+        verify(degradedCompensationService, never()).payout(any(), any());
     }
 
     @Test
     @DisplayName("FULL_COMPENSATION -> đền đủ, sản phẩm PLATFORM_OWNED, cộng ví người bán")
     void decide_fullCompensation_paysFullAndMarksPlatformOwned() {
         DegradedItemCase c = degradedCase(new BigDecimal("270000"), null);
-        Wallet wallet = Wallet.builder().id(UUID.randomUUID()).member(seller).balance(new BigDecimal("100000")).build();
-        when(walletRepository.findByMember_Id(seller.getId())).thenReturn(Optional.of(wallet));
 
         DegradedItemCaseResponse response = service.decide(seller, caseId, request("FULL_COMPENSATION"));
 
@@ -390,8 +383,7 @@ class DegradedItemCaseServiceImplTest {
         assertThat(product.getStatus()).isEqualTo(ProductStatus.PLATFORM_OWNED);
         verify(productRepository).save(product);
 
-        assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("370000"));
-        verify(walletRepository).save(wallet);
+        verify(degradedCompensationService).payout(c, new BigDecimal("270000"));
 
         assertThat(response.getId()).isEqualTo(caseId.toString());
         assertThat(response.getChoice()).isEqualTo("FULL_COMPENSATION");
@@ -402,8 +394,6 @@ class DegradedItemCaseServiceImplTest {
     @DisplayName("PARTIAL_WITH_ITEM_BACK -> đền theo degradedCompensationRate snapshot, sản phẩm WITHDRAWN")
     void decide_partialWithItemBack_paysRateAndWithdrawsProduct() {
         DegradedItemCase c = degradedCase(new BigDecimal("270000"), null);
-        Wallet wallet = Wallet.builder().id(UUID.randomUUID()).member(seller).balance(BigDecimal.ZERO).build();
-        when(walletRepository.findByMember_Id(seller.getId())).thenReturn(Optional.of(wallet));
 
         DegradedItemCaseResponse response = service.decide(seller, caseId, request("PARTIAL_WITH_ITEM_BACK"));
 
@@ -414,7 +404,7 @@ class DegradedItemCaseServiceImplTest {
         assertThat(product.getStatus()).isEqualTo(ProductStatus.WITHDRAWN);
         verify(productRepository).save(product);
 
-        assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("135000"));
+        verify(degradedCompensationService).payout(c, new BigDecimal("135000.00"));
         assertThat(response.getPaidAmount()).isEqualByComparingTo(new BigDecimal("135000"));
     }
 
@@ -423,37 +413,10 @@ class DegradedItemCaseServiceImplTest {
     void decide_usesReceiptSnapshotRate() {
         receipt.setDegradedCompensationRate(new BigDecimal("0.30"));
         degradedCase(new BigDecimal("200000"), null);
-        when(walletRepository.findByMember_Id(seller.getId()))
-                .thenReturn(Optional.of(Wallet.builder().id(UUID.randomUUID()).member(seller)
-                        .balance(BigDecimal.ZERO).build()));
 
         DegradedItemCaseResponse response = service.decide(seller, caseId, request("PARTIAL_WITH_ITEM_BACK"));
 
         assertThat(response.getPaidAmount()).isEqualByComparingTo(new BigDecimal("60000"));
-    }
-
-    @Test
-    @DisplayName("cộng ví tạo bút toán DEGRADED_COMPENSATION kèm đối ứng quỹ nền tảng")
-    void decide_recordsWalletTransactionWithPlatformCounterpart() {
-        DegradedItemCase c = degradedCase(new BigDecimal("270000"), null);
-        Wallet wallet = Wallet.builder().id(UUID.randomUUID()).member(seller).balance(BigDecimal.ZERO).build();
-        when(walletRepository.findByMember_Id(seller.getId())).thenReturn(Optional.of(wallet));
-
-        service.decide(seller, caseId, request("FULL_COMPENSATION"));
-
-        ArgumentCaptor<com.rehome.rehome.entity.marketplace.WalletTransaction> captor =
-                ArgumentCaptor.forClass(com.rehome.rehome.entity.marketplace.WalletTransaction.class);
-        verify(walletTransactionRepository, org.mockito.Mockito.times(2)).save(captor.capture());
-
-        com.rehome.rehome.entity.marketplace.WalletTransaction memberTx = captor.getAllValues().get(0);
-        assertThat(memberTx.getType())
-                .isEqualTo(com.rehome.rehome.entity.enums.WalletTransactionType.DEGRADED_COMPENSATION);
-        assertThat(memberTx.getAmount()).isEqualByComparingTo(new BigDecimal("270000"));
-        assertThat(memberTx.getRelatedDegradedItemCase()).isEqualTo(c);
-
-        com.rehome.rehome.entity.marketplace.WalletTransaction platformTx = captor.getAllValues().get(1);
-        assertThat(platformTx.getAmount()).isEqualByComparingTo(new BigDecimal("-270000"));
-        assertThat(platformTx.getCounterpartTransaction()).isEqualTo(memberTx);
     }
 
     // ------------------------------------------------------------------

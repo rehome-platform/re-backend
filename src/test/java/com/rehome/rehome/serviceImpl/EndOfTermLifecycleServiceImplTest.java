@@ -66,11 +66,16 @@ class EndOfTermLifecycleServiceImplTest {
 
         receipt = ConsignmentReceipt.builder().termLengthDays(30).maxRenewals(2).build();
 
-        when(productRepository.findOnSaleNotYetFinalTerm()).thenReturn(List.of());
+        when(productRepository.findTermLengthsOfOnSaleNotYetFinalTerm()).thenReturn(List.of());
         when(productRepository.findAllByStatusAndEndOfTermDeadlineBefore(eq(ProductStatus.ON_SALE), any()))
                 .thenReturn(List.of());
         when(endOfTermDecisionRepository.findAllByDecisionAndTakenBackAtIsNullAndDecidedAtBefore(
                 eq(EndOfTermChoice.TAKE_BACK), any())).thenReturn(List.of());
+    }
+
+    private void stubTermAdvanceCandidates(Product product) {
+        when(productRepository.findTermLengthsOfOnSaleNotYetFinalTerm()).thenReturn(List.of(30));
+        when(productRepository.findOnSaleNotYetFinalTermStartedBy(eq(30), any())).thenReturn(List.of(product));
     }
 
     private Product productAtTerm(short term, Instant termStartedAt) {
@@ -84,7 +89,7 @@ class EndOfTermLifecycleServiceImplTest {
     @DisplayName("hết kỳ (đã qua termLengthDays) -> sang kỳ mới, dời lại termStartedAt")
     void advanceTerms_dueTerm_incrementsAndResetsStart() {
         Product product = productAtTerm((short) 1, Instant.now().minus(31, ChronoUnit.DAYS));
-        when(productRepository.findOnSaleNotYetFinalTerm()).thenReturn(List.of(product));
+        stubTermAdvanceCandidates(product);
 
         Instant before = Instant.now();
         service.processTermsAndDeadlines();
@@ -98,10 +103,44 @@ class EndOfTermLifecycleServiceImplTest {
     }
 
     @Test
+    @DisplayName("truy vấn ứng viên sang kỳ dùng mốc now - termLengthDays, nới thêm 1 giờ")
+    void advanceTerms_queriesCandidatesWithSlackedCutoffPerTermLength() {
+        when(productRepository.findTermLengthsOfOnSaleNotYetFinalTerm()).thenReturn(List.of(30, 45));
+
+        Instant before = Instant.now();
+        service.processTermsAndDeadlines();
+        Instant after = Instant.now();
+
+        ArgumentCaptor<Instant> cutoff30 = ArgumentCaptor.forClass(Instant.class);
+        ArgumentCaptor<Instant> cutoff45 = ArgumentCaptor.forClass(Instant.class);
+        verify(productRepository).findOnSaleNotYetFinalTermStartedBy(eq(30), cutoff30.capture());
+        verify(productRepository).findOnSaleNotYetFinalTermStartedBy(eq(45), cutoff45.capture());
+        assertThat(cutoff30.getValue()).isBetween(
+                before.minus(30, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS),
+                after.minus(30, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS));
+        assertThat(cutoff45.getValue()).isBetween(
+                before.minus(45, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS),
+                after.minus(45, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS));
+    }
+
+    @Test
+    @DisplayName("ứng viên nằm trong biên nới nhưng chưa thực sự hết kỳ -> vẫn không sang kỳ")
+    void advanceTerms_candidateInsideSlackButNotDue_doesNothing() {
+        Product product = productAtTerm((short) 1,
+                Instant.now().minus(30, ChronoUnit.DAYS).plus(30, ChronoUnit.MINUTES));
+        stubTermAdvanceCandidates(product);
+
+        service.processTermsAndDeadlines();
+
+        assertThat(product.getCurrentTerm()).isEqualTo((short) 1);
+        verify(productRepository, never()).save(product);
+    }
+
+    @Test
     @DisplayName("chưa hết kỳ -> không đổi gì")
     void advanceTerms_notDueYet_doesNothing() {
         Product product = productAtTerm((short) 1, Instant.now().minus(10, ChronoUnit.DAYS));
-        when(productRepository.findOnSaleNotYetFinalTerm()).thenReturn(List.of(product));
+        stubTermAdvanceCandidates(product);
 
         service.processTermsAndDeadlines();
 
@@ -113,7 +152,7 @@ class EndOfTermLifecycleServiceImplTest {
     @DisplayName("sản phẩm kỳ 2 hết hạn -> lên kỳ 3 (vẫn do job này xử lý, kỳ cuối do job kia lo)")
     void advanceTerms_term2Due_incrementsToTerm3() {
         Product product = productAtTerm((short) 2, Instant.now().minus(30, ChronoUnit.DAYS));
-        when(productRepository.findOnSaleNotYetFinalTerm()).thenReturn(List.of(product));
+        stubTermAdvanceCandidates(product);
 
         service.processTermsAndDeadlines();
 

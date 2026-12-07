@@ -33,11 +33,11 @@ FOR r IN
     -- ĐANG BÁN (ON_SALE) - hiện trên sàn, nên ưu tiên tìm ảnh đẹp cho nhóm này
     -- =====================================================================
     -- ÁO THUN
-    ('HCM-AT-000001',   'Áo thun Uniqlo cotton trắng trơn',      'trắng',            'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399705/uw7ugzj1u3otmwqtctfr.jpg', ''),
-    ('HCM-AT-000002',   'Áo thun Coolmate Excool đen',           'đen',              'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399706/rowfiuejxs8ovqdvpmfr.jpg', ''),
-    ('HN-AT-000003',    'Áo thun Routine in họa tiết',           'có họa tiết in',   'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/qhwpczvss2xplpdp2tge.jpg', ''),
-    ('HCM-AT-000004',   'Áo thun The Blue Tshirt form oversize', '(tuỳ chọn)',       'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399705/wkgqobapldbgtmbs3wzw.jpg', ''),
-    ('HN-AT-000005',    'Áo thun Nike Dri-FIT xanh navy',        'xanh navy',        'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/x0xc3ggho7gz02iqb8pl.jpg', ''),
+    ('HCM-AT-000001',   'Áo thun Uniqlo cotton trắng trơn',      'trắng',            'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796633397/products/5591c728-a2a3-4819-a429-313ff61be554.jpg', ''),
+    ('HCM-AT-000002',   'Áo thun Coolmate Excool đen',           'đen',              'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796633441/products/2954de05-99d0-49e2-8950-dcd01f119d07.jpg', ''),
+    ('HN-AT-000003',    'Áo thun Routine in họa tiết',           'có họa tiết in',   'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796633499/products/31ee89b3-1495-415a-af5f-56b9e4f0b02c.jpg', ''),
+    ('HCM-AT-000004',   'Áo thun The Blue Tshirt form oversize', '(tuỳ chọn)',       'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796633567/products/a2df4a45-f307-45eb-9357-61e218b339a3.jpg', ''),
+    ('HN-AT-000005',    'Áo thun Nike Dri-FIT xanh navy',        'xanh navy',        'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796633598/products/30585b7d-4ab6-4076-aa70-77eaac819387.png', ''),
     -- ÁO SƠ MI
     ('HCM-ASM-000006',  'Áo sơ mi Zara trắng tay dài',           'trắng',            'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/bapqjon3mq8sppgxd85s.jpg', ''),
     ('HCM-ASM-000007',  'Áo sơ mi Owen kẻ sọc xanh',             'kẻ sọc xanh',      'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/opqudnhlmig3tetq1z8y.jpg', ''),

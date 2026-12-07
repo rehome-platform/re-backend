@@ -53,37 +53,19 @@ import static org.mockito.Mockito.when;
 class DegradedItemCaseServiceImplTest {
     @Mock com.rehome.rehome.repository.ReturnRequestRepository returnRequestRepository;
 
-    @Test void openReturnedProductLinksPendingValidReturnAndPreventsRelisting() {
+    @Test void open_returnedProduct_rejected_returnsGoThroughReturnFlowOnly() {
         Account moderator = moderatorWithWarehouse();
-        receipt.setCommissionRateTerm1(new BigDecimal("0.10"));
         product.setWarehouse(moderator.getWarehouse());
-        product.setMember(seller);
-        product.setCurrentPrice(new BigDecimal("300000"));
-        product.setCurrentTerm((short) 1);
-        var reference = org.mockito.Mockito.mock(com.rehome.rehome.repository.ReturnRequestRepository.ProductReturnReference.class);
-        UUID returnId = UUID.randomUUID();
-        when(reference.getReturnRequestId()).thenReturn(returnId);
-        when(returnRequestRepository.findLatestReturnsByProductIds(List.of(PRODUCT_ID))).thenReturn(List.of(reference));
-        ReturnRequest returned = ReturnRequest.builder().id(returnId)
-                .status(com.rehome.rehome.entity.enums.ReturnRequestStatus.VALID).build();
-        when(returnRequestRepository.findByIdForUpdate(returnId)).thenReturn(Optional.of(returned));
-        when(degradedItemCaseRepository.save(any())).thenAnswer(inv -> {
-            DegradedItemCase c = inv.getArgument(0);
-            c.setId(UUID.randomUUID());
-            return c;
-        });
-        service.open(moderator, openRequest(PRODUCT_ID, "Damaged", List.of()));
-        ArgumentCaptor<DegradedItemCase> saved = ArgumentCaptor.forClass(DegradedItemCase.class);
-        verify(degradedItemCaseRepository).save(saved.capture());
-        assertThat(saved.getValue().getReturnRequest()).isSameAs(returned);
-        assertThat(returned.getDegraded()).isTrue();
-        assertThat(product.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
-        verify(returnRequestRepository).save(returned);
-        var locks = org.mockito.Mockito.inOrder(returnRequestRepository, productRepository);
-        locks.verify(returnRequestRepository).findLatestReturnsByProductIds(List.of(PRODUCT_ID));
-        locks.verify(returnRequestRepository).findByIdForUpdate(returnId);
-        locks.verify(productRepository).findByIdForUpdate(PRODUCT_ID);
+        product.setStatus(ProductStatus.RETURNED);
+
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS)));
+
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_PRODUCT_NOT_ON_SALE);
+        verify(degradedItemCaseRepository, never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(returnRequestRepository);
     }
+
     @org.mockito.Mock private com.rehome.rehome.component.BusinessNotifications businessNotifications;
 
 
@@ -98,6 +80,8 @@ class DegradedItemCaseServiceImplTest {
     DegradedItemCaseServiceImpl service;
 
     static final String PRODUCT_ID = "Q7-AK-000845";
+    static final List<String> PHOTOS = List.of("https://cdn/a.jpg", "https://cdn/b.jpg");
+    static final String NOTES = "Rách tay áo";
 
     Account seller;
     Product product;
@@ -175,7 +159,7 @@ class DegradedItemCaseServiceImplTest {
         when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.empty());
 
         AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
-                () -> service.open(moderator, openRequest(PRODUCT_ID, null, null)));
+                () -> service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS)));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_NOT_FOUND);
     }
@@ -189,7 +173,7 @@ class DegradedItemCaseServiceImplTest {
         when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(otherWarehouseProduct));
 
         AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
-                () -> service.open(moderator, openRequest(PRODUCT_ID, null, null)));
+                () -> service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS)));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.PRODUCT_NOT_IN_YOUR_WAREHOUSE);
         verify(degradedItemCaseRepository, never()).save(any());
@@ -201,10 +185,11 @@ class DegradedItemCaseServiceImplTest {
         Account moderator = moderatorWithWarehouse();
         Product p = Product.builder().id(PRODUCT_ID).warehouse(moderator.getWarehouse()).build();
         when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(p));
-        when(degradedItemCaseRepository.existsByProduct_IdAndChoiceIsNull(PRODUCT_ID)).thenReturn(true);
+        when(degradedItemCaseRepository.existsOpenByProductId(PRODUCT_ID)).thenReturn(true);
 
-        assertThatThrownBy(() -> service.open(moderator, openRequest(PRODUCT_ID, null, null)))
-                .isInstanceOf(ConflictException.class);
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS)));
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_ALREADY_OPEN);
 
         verify(degradedItemCaseRepository, never()).save(any());
     }
@@ -218,7 +203,7 @@ class DegradedItemCaseServiceImplTest {
         when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(p));
 
         AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
-                () -> service.open(moderator, openRequest(PRODUCT_ID, null, null)));
+                () -> service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS)));
 
         assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_PRODUCT_NOT_ON_SALE);
         verify(degradedItemCaseRepository, never()).save(any());
@@ -226,7 +211,7 @@ class DegradedItemCaseServiceImplTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.EnumSource(value = ProductStatus.class, names = {"ON_SALE", "RETURNED"})
+    @org.junit.jupiter.params.provider.EnumSource(value = ProductStatus.class, names = {"ON_SALE"})
     @DisplayName("open: thành công -> snapshot giá đang bán - hoa hồng kỳ hiện tại, lưu notes/photos, "
             + "ẩn sản phẩm khỏi sàn (ON_SALE -> WAREHOUSE)")
     void open_success_computesCompensationFromCurrentPriceAndTerm(ProductStatus initialStatus) {
@@ -240,7 +225,7 @@ class DegradedItemCaseServiceImplTest {
                 .status(initialStatus)
                 .consignmentReceipt(r).currentPrice(new BigDecimal("300000")).currentTerm((short) 2).build();
         when(productRepository.findByIdForUpdate(PRODUCT_ID)).thenReturn(Optional.of(p));
-        when(degradedItemCaseRepository.existsByProduct_IdAndChoiceIsNull(PRODUCT_ID)).thenReturn(false);
+        when(degradedItemCaseRepository.existsOpenByProductId(PRODUCT_ID)).thenReturn(false);
         when(systemConfigReader.getInt(
                 com.rehome.rehome.constant.SystemConfigKeys.DEGRADED_ITEM_DECISION_DAYS, 30)).thenReturn(30);
         // GenerationType.UUID: Hibernate gán id thật lúc persist(), mock save() giả lập lại việc đó
@@ -252,7 +237,7 @@ class DegradedItemCaseServiceImplTest {
 
         Instant before = Instant.now();
         DegradedItemCaseDetailResponse res = service.open(moderator,
-                openRequest(PRODUCT_ID, "Rách tay áo", List.of("https://cdn/a.jpg")));
+                openRequest(PRODUCT_ID, "Rách tay áo", PHOTOS));
         Instant after = Instant.now();
 
         ArgumentCaptor<DegradedItemCase> captor = ArgumentCaptor.forClass(DegradedItemCase.class);
@@ -264,7 +249,9 @@ class DegradedItemCaseServiceImplTest {
         // 300000 - 300000 * 0.15 (kỳ 2) = 255000
         assertThat(saved.getCompensationAmount()).isEqualByComparingTo("255000");
         assertThat(saved.getNotes()).isEqualTo("Rách tay áo");
-        assertThat(saved.getPhotos()).containsExactly("https://cdn/a.jpg");
+        assertThat(saved.getPhotos()).containsExactlyElementsOf(PHOTOS);
+        assertThat(saved.getSource()).isEqualTo(com.rehome.rehome.entity.enums.DegradedItemCaseSource.STORAGE);
+        assertThat(saved.getReturnRequest()).isNull();
         assertThat(saved.getChoice()).isNull();
         // Hạn chọn phương án đền bù, mặc định 30 ngày (F-036)
         assertThat(saved.getDecisionDeadline())
@@ -274,12 +261,149 @@ class DegradedItemCaseServiceImplTest {
         assertThat(res.getProductId()).isEqualTo(PRODUCT_ID);
         assertThat(res.getCompensationAmount()).isEqualByComparingTo("255000");
         assertThat(res.getModeratorNote()).isEqualTo("Rách tay áo");
-        assertThat(res.getPhotos()).containsExactly("https://cdn/a.jpg");
+        assertThat(res.getPhotos()).containsExactlyElementsOf(PHOTOS);
         assertThat(res.getStatus()).isEqualTo("PENDING_DECISION");
+        assertThat(res.getSource()).isEqualTo("STORAGE");
 
         // Tạm ẩn khỏi sàn chờ Member quyết định - hàng vẫn nằm trong kho, không phải WITHDRAWN
         assertThat(p.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
         verify(productRepository).save(p);
+    }
+
+    // ---------------- B49: bằng chứng bắt buộc, nguồn ca, ca RETURN_SHIPPING ----------------
+
+    static java.util.stream.Stream<List<String>> invalidPhotoLists() {
+        return java.util.stream.Stream.of(
+                List.of(),
+                List.of("https://cdn/1.jpg"),
+                List.of("https://cdn/1.jpg", "https://cdn/2.jpg", "https://cdn/3.jpg",
+                        "https://cdn/4.jpg", "https://cdn/5.jpg", "https://cdn/6.jpg"),
+                java.util.Arrays.asList("https://cdn/1.jpg", " "));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("invalidPhotoLists")
+    @DisplayName("open: không đủ 2–5 ảnh -> 400 DEGRADED_ITEM_CASE_PHOTOS_INVALID, không đụng sản phẩm")
+    void open_invalidPhotos_badRequestWithCode(List<String> photos) {
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.open(moderatorWithWarehouse(), openRequest(PRODUCT_ID, NOTES, photos)));
+
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_PHOTOS_INVALID);
+        assertThat(ex.getErrorCode().getStatus().value()).isEqualTo(400);
+        verify(productRepository, never()).findByIdForUpdate(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullAndEmptySource
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"   "})
+    @DisplayName("open: thiếu nhận xét -> 400 DEGRADED_ITEM_CASE_NOTES_REQUIRED")
+    void open_missingNotes_badRequestWithCode(String notes) {
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.open(moderatorWithWarehouse(), openRequest(PRODUCT_ID, notes, PHOTOS)));
+
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_NOTES_REQUIRED);
+        verify(productRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    @DisplayName("open: thông báo mở ca dùng NotificationType riêng DEGRADED_ITEM")
+    void open_notifiesWithDegradedItemType() {
+        Account moderator = moderatorWithWarehouse();
+        receipt.setCommissionRateTerm1(new BigDecimal("0.10"));
+        product.setWarehouse(moderator.getWarehouse());
+        product.setStatus(ProductStatus.ON_SALE);
+        product.setCurrentPrice(new BigDecimal("100000"));
+        product.setCurrentTerm((short) 1);
+        when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
+            DegradedItemCase c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        service.open(moderator, openRequest(PRODUCT_ID, NOTES, PHOTOS));
+
+        verify(businessNotifications).send(org.mockito.ArgumentMatchers.eq(seller),
+                org.mockito.ArgumentMatchers.eq(com.rehome.rehome.entity.enums.NotificationType.DEGRADED_ITEM),
+                any(), any(),
+                org.mockito.ArgumentMatchers.eq(com.rehome.rehome.entity.enums.NotificationTargetType.DEGRADED_ITEM_CASE),
+                any(UUID.class));
+    }
+
+    private com.rehome.rehome.entity.marketplace.OrderItem orderItemFor(Product p) {
+        return com.rehome.rehome.entity.marketplace.OrderItem.builder().product(p)
+                .priceAtOrder(new BigDecimal("400000")).commissionRateApplied(new BigDecimal("0.25")).build();
+    }
+
+    @Test
+    @DisplayName("openForReturn: nguồn RETURN_SHIPPING, đền = priceAtOrder − priceAtOrder × commissionRateApplied")
+    void openForReturn_returnShipping_compensationFromOrderPrice() {
+        Account moderator = moderatorWithWarehouse();
+        product.setWarehouse(moderator.getWarehouse());
+        product.setCurrentPrice(new BigDecimal("999999")); // không được dùng giá hiện tại
+        ReturnRequest returnRequest = ReturnRequest.builder().id(UUID.randomUUID()).build();
+        when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
+            DegradedItemCase c = inv.getArgument(0);
+            c.setId(UUID.randomUUID());
+            return c;
+        });
+
+        DegradedItemCase created = service.openForReturn(moderator, returnRequest, orderItemFor(product),
+                PHOTOS, "  Rách khi vận chuyển  ");
+
+        assertThat(created.getSource()).isEqualTo(com.rehome.rehome.entity.enums.DegradedItemCaseSource.RETURN_SHIPPING);
+        assertThat(created.getReturnRequest()).isSameAs(returnRequest);
+        // 400000 - 400000 × 0.25 = 300000
+        assertThat(created.getCompensationAmount()).isEqualByComparingTo("300000");
+        assertThat(created.getNotes()).isEqualTo("Rách khi vận chuyển");
+        assertThat(created.getPhotos()).containsExactlyElementsOf(PHOTOS);
+        assertThat(product.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
+    }
+
+    @Test
+    @DisplayName("openForReturn: món đã có ca đang mở -> DEGRADED_ITEM_CASE_ALREADY_OPEN")
+    void openForReturn_alreadyOpen_conflict() {
+        when(degradedItemCaseRepository.existsOpenByProductId(PRODUCT_ID)).thenReturn(true);
+
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.openForReturn(moderatorWithWarehouse(), ReturnRequest.builder().build(),
+                        orderItemFor(product), PHOTOS, NOTES));
+
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_ALREADY_OPEN);
+        verify(degradedItemCaseRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("openForReturn: thiếu ảnh -> 400 trước khi khoá sản phẩm")
+    void openForReturn_invalidEvidence_badRequest() {
+        AppException ex = org.junit.jupiter.api.Assertions.assertThrows(AppException.class,
+                () -> service.openForReturn(moderatorWithWarehouse(), ReturnRequest.builder().build(),
+                        orderItemFor(product), List.of("https://cdn/1.jpg"), NOTES));
+
+        assertThat(ex.getErrorCode()).isEqualTo(ErrorCode.DEGRADED_ITEM_CASE_PHOTOS_INVALID);
+        verify(productRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    @DisplayName("PARTIAL_WITH_ITEM_BACK -> pickupDeadline = decidedAt + counter_pickup_days")
+    void decide_partial_setsPickupDeadline() {
+        DegradedItemCase c = degradedCase(new BigDecimal("270000"), null);
+        when(systemConfigReader.getInt(
+                org.mockito.ArgumentMatchers.eq(com.rehome.rehome.constant.SystemConfigKeys.COUNTER_PICKUP_DAYS),
+                org.mockito.ArgumentMatchers.anyInt())).thenReturn(7);
+
+        service.decide(seller, caseId, request("PARTIAL_WITH_ITEM_BACK"));
+
+        assertThat(c.getPickupDeadline()).isEqualTo(c.getDecidedAt().plus(java.time.Duration.ofDays(7)));
+    }
+
+    @Test
+    @DisplayName("FULL_COMPENSATION -> không có pickupDeadline")
+    void decide_full_noPickupDeadline() {
+        DegradedItemCase c = degradedCase(new BigDecimal("270000"), null);
+
+        service.decide(seller, caseId, request("FULL_COMPENSATION"));
+
+        assertThat(c.getPickupDeadline()).isNull();
     }
 
     @Test

@@ -90,7 +90,7 @@ public class MyProductResponse {
                            Instant payoutDueAt, Instant payoutAt) {}
     public record WithdrawalRef(UUID id, String status, Instant pickupDeadline) {}
     public record DegradedCaseRef(UUID id, String status, Instant decisionDeadline, String decision, Instant pickedUpAt,
-                                  BigDecimal paidAmount, Instant decidedAt) {}
+                                  BigDecimal paidAmount, Instant decidedAt, String source, Instant pickupDeadline) {}
     public record PriceChange(Instant changedAt, BigDecimal oldPrice, BigDecimal newPrice) {}
     public record TermInfo(int term, BigDecimal price, BigDecimal commissionRate) {}
 }

@@ -62,19 +62,43 @@ public interface DegradedItemCaseRepository extends JpaRepository<DegradedItemCa
     @Query("select c from DegradedItemCase c join fetch c.product p "
             + "where p.member.id = :memberId "
             + "and c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
-            + "and c.pickedUpAt is null and c.itemDonated = false order by c.decidedAt asc")
+            + "and c.pickedUpAt is null and c.itemDonated = false and c.pickupExpiredAt is null "
+            + "order by c.decidedAt asc")
     List<DegradedItemCase> findPendingPickupByMemberId(@Param("memberId") UUID memberId);
 
     @Query("select c from DegradedItemCase c join fetch c.product p "
             + "where p.member.id = :memberId and p.warehouse.id = :warehouseId "
             + "and c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
-            + "and c.pickedUpAt is null and c.itemDonated = false order by c.decidedAt asc")
+            + "and c.pickedUpAt is null and c.itemDonated = false and c.pickupExpiredAt is null "
+            + "order by c.decidedAt asc")
     List<DegradedItemCase> findPendingPickupByMemberIdAndWarehouseId(
             @Param("memberId") UUID memberId, @Param("warehouseId") UUID warehouseId);
 
     Optional<DegradedItemCase> findFirstByProduct_IdOrderByCreatedAtDesc(String productId);
 
     boolean existsByProduct_IdAndChoiceIsNull(String productId);
+
+    /** Ca còn mở: đang chờ chọn cách đền, hoặc đã chọn nhận lại món mà chưa lấy / chưa hết hạn lấy. */
+    @Query("select count(c) > 0 from DegradedItemCase c where c.product.id = :productId and "
+            + "(c.choice is null or (c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
+            + "and c.pickedUpAt is null and c.itemDonated = false and c.pickupExpiredAt is null))")
+    boolean existsOpenByProductId(@Param("productId") String productId);
+
+    Optional<DegradedItemCase> findFirstByReturnRequest_IdOrderByCreatedAtDesc(UUID returnRequestId);
+
+    /** Chọn nhận lại món, sắp tới pickupDeadline (trong cửa sổ nhắc) mà chưa nhắc. */
+    @Query("select c from DegradedItemCase c join fetch c.product p join fetch p.member "
+            + "where c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
+            + "and c.pickedUpAt is null and c.itemDonated = false and c.pickupExpiredAt is null "
+            + "and c.pickupReminderSentAt is null and c.pickupDeadline > :now and c.pickupDeadline <= :until")
+    List<DegradedItemCase> findPickupDueForReminder(@Param("now") Instant now, @Param("until") Instant until);
+
+    /** Chọn nhận lại món nhưng đã quá pickupDeadline mà chưa đến lấy. */
+    @Query("select c from DegradedItemCase c "
+            + "where c.choice = com.rehome.rehome.entity.enums.DegradedItemChoice.PARTIAL_WITH_ITEM_BACK "
+            + "and c.pickedUpAt is null and c.itemDonated = false and c.pickupExpiredAt is null "
+            + "and c.pickupDeadline < :now")
+    List<DegradedItemCase> findPickupOverdue(@Param("now") Instant now);
 
     List<DegradedItemCase> findAllByChoiceIsNullAndDecisionDeadlineBefore(Instant deadline);
 

@@ -93,6 +93,14 @@ public class ReturnRequestResponse {
     private BigDecimal commissionRate;
     private BigDecimal degradedCompensationRate;
 
+    /** Món đã qua endOfTermDeadline: RELIST sẽ chuyển sang xử lý cuối kỳ thay vì lên sàn. */
+    private boolean termExpired;
+
+    /** Ca xuống cấp mở từ yêu cầu trả hàng này (apply-item-action DEGRADED), nếu có. */
+    private String degradedCaseId;
+    /** Nguồn của ca trên: luôn RETURN_SHIPPING với ca mở từ trả hàng. */
+    private String degradedCaseSource;
+
     @Data
     @NoArgsConstructor
     @AllArgsConstructor

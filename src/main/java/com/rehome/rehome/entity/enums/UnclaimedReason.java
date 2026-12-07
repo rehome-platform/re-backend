@@ -7,5 +7,8 @@ public enum UnclaimedReason {
     // Hàng xuống cấp: quá hạn mà người ký gửi không chọn phương án đền bù
     DEGRADED_NO_DECISION,
     // Hàng trả bị kết luận không hợp lệ, người mua không nhận lại trước pickupDeadline
-    INVALID_RETURN_NOT_COLLECTED
+    INVALID_RETURN_NOT_COLLECTED,
+    // Hàng xuống cấp: chọn đền một phần + nhận lại món nhưng quá pickupDeadline không đến lấy.
+    // Tiền đền một phần đã trả vẫn giữ nguyên.
+    DEGRADED_NOT_PICKED_UP
 }

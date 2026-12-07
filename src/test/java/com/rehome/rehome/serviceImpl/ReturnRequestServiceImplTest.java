@@ -108,6 +108,8 @@ class ReturnRequestServiceImplTest {
     @Mock private GhnApi ghnApi;
     @Mock private com.rehome.rehome.client.GhnShippingFeeCalculator ghnShippingFeeCalculator;
     @Mock private com.rehome.rehome.service.SystemConfigReader systemConfigReader;
+    @Mock private com.rehome.rehome.service.DegradedItemCaseService degradedItemCaseService;
+    @Mock private com.rehome.rehome.service.EndOfTermDecisionService endOfTermDecisionService;
 
     @InjectMocks
     private ReturnRequestServiceImpl service;
@@ -741,37 +743,35 @@ class ReturnRequestServiceImplTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD"})
-    void applyItemAction_returnToSellerOrDiscard_appliesAndNotifiesSeller(String action) {
+    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD", "return_to_seller", "BURN"})
+    void applyItemAction_onlyRelistOrDegraded_otherActionsRejected400(String action) {
         ReturnRequest item = givenReturnRequest(ReturnRequestStatus.VALID);
-        Product product = givenSellerProduct();
+        givenSellerProduct();
 
-        var response = service.applyItemAction(moderator, RR_ID,
-                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest(action));
+        assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
+                new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest(action)))
+                .isInstanceOf(com.rehome.rehome.exception.AppException.class)
+                .extracting(e -> ((com.rehome.rehome.exception.AppException) e).getErrorCode())
+                .isEqualTo(com.rehome.rehome.exception.ErrorCode.RETURN_ITEM_ACTION_NOT_SUPPORTED);
 
-        assertThat(response.getItemAction()).isEqualTo(action);
-        assertThat(item.getItemAction()).isEqualTo(ReturnedItemAction.valueOf(action));
-        verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.valueOf(action));
-        verify(orderService, never()).refundOrderForReturn(any(), any());
-        verify(businessNotifications).product(eq(product),
-                eq(com.rehome.rehome.entity.enums.NotificationType.ORDER_UPDATE), anyString(), anyString());
+        assertThat(item.getItemAction()).isNull();
+        verifyNoInteractions(orderService, degradedItemCaseService);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD"})
-    void resolveValid_returnToSellerOrDiscard_refundsBuyerAndAppliesAction(String action) {
+    @ValueSource(strings = {"RETURN_TO_SELLER", "DISCARD", "DEGRADED"})
+    void resolveValid_unsupportedInlineAction_rejectedBeforeRefund(String action) {
         ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
         item.setDegraded(false);
-        Product product = givenSellerProduct();
+        givenSellerProduct();
 
-        service.resolve(moderator, RR_ID, resolveReq("VALID", action, "Hợp lệ"));
+        assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq("VALID", action, "Hợp lệ")))
+                .isInstanceOf(com.rehome.rehome.exception.AppException.class)
+                .extracting(e -> ((com.rehome.rehome.exception.AppException) e).getErrorCode())
+                .isEqualTo(com.rehome.rehome.exception.ErrorCode.RETURN_ITEM_ACTION_NOT_SUPPORTED);
 
-        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.VALID);
-        assertThat(item.getItemAction()).isEqualTo(ReturnedItemAction.valueOf(action));
-        verify(orderService).refundOrderForReturn(eq(ORDER_ID), anyString());
-        verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.valueOf(action));
-        verify(businessNotifications).product(eq(product),
-                eq(com.rehome.rehome.entity.enums.NotificationType.ORDER_UPDATE), anyString(), anyString());
+        assertThat(item.getStatus()).isEqualTo(ReturnRequestStatus.INSPECTING);
+        verifyNoInteractions(orderService, degradedItemCaseService);
     }
 
     @Test
@@ -787,8 +787,7 @@ class ReturnRequestServiceImplTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-            "RETURN_TO_SELLER, VALID, true", "DISCARD, VALID, true",
-            "RETURN_TO_SELLER, INVALID, false", "DISCARD, INVALID, false"})
+            "RELIST, VALID, true", "RELIST, INVALID, false"})
     void resolve_actionIgnoredWhenDegradedOrInvalid(String action, String resolution, boolean degraded) {
         ReturnRequest item = givenReturnRequest(ReturnRequestStatus.INSPECTING);
         item.setDegraded(degraded);
@@ -1134,8 +1133,9 @@ class ReturnRequestServiceImplTest {
             rr.setDegraded(false);
 
             assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq("VALID", "BURN", "n")))
-                    .isInstanceOf(BadRequestException.class)
-                    .hasMessageContaining("RETURN_TO_SELLER");
+                    .isInstanceOf(com.rehome.rehome.exception.AppException.class)
+                    .extracting(e -> ((com.rehome.rehome.exception.AppException) e).getErrorCode())
+                    .isEqualTo(com.rehome.rehome.exception.ErrorCode.RETURN_ITEM_ACTION_NOT_SUPPORTED);
         }
 
         @Test
@@ -1168,50 +1168,19 @@ class ReturnRequestServiceImplTest {
         }
 
         @Test
-        void valid_degraded_opensDegradedCase_withoutAction() {
+        void valid_degradedInspectionFlag_doesNotAutoOpenCase_waitsForItemAction() {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
             rr.setDegraded(true);
-            OrderItem item = givenOrderItem();
-            Product product = Product.builder()
-                    .id("PROD-RETURN-TEST")
-                    .name("Degraded test product")
-                    .member(buyer)
-                    .warehouse(order.getWarehouse())
-                    .termStartedAt(Instant.now())
-                    .status(ProductStatus.RETURNED)
-                    .build();
-            when(item.getProduct()).thenReturn(product);
-            // Repo thật gán id lúc persist; mock thì phải gán thay
-            when(degradedItemCaseRepository.save(any(DegradedItemCase.class))).thenAnswer(inv -> {
-                DegradedItemCase saved = inv.getArgument(0);
-                saved.setId(UUID.randomUUID());
-                return saved;
-            });
+            givenOrderItem();
 
             service.resolve(moderator, RR_ID, resolveReq("VALID", null, "Xuống cấp"));
 
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.VALID);
             assertThat(rr.getItemAction()).isNull();
-            assertThat(item.getProduct().getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
             verify(orderService).refundOrderForReturn(eq(ORDER_ID), anyString());
             verify(orderService, never()).applyReturnedItemAction(any(), any());
-
-            ArgumentCaptor<DegradedItemCase> captor = ArgumentCaptor.forClass(DegradedItemCase.class);
-            verify(degradedItemCaseRepository).save(captor.capture());
-            verify(productRepository).save(item.getProduct());
-            // 100000 - 100000 * 0.10 = 90000 (không trừ thuế)
-            assertThat(captor.getValue().getCompensationAmount()).isEqualByComparingTo("90000");
-            assertThat(item).isNotNull();
-        }
-
-        @Test
-        void valid_degraded_orderHasNoItem_throwsIllegalState() {
-            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INSPECTING);
-            rr.setDegraded(true);
-            when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(ORDER_ID)).thenReturn(List.of());
-
-            assertThatThrownBy(() -> service.resolve(moderator, RR_ID, resolveReq("VALID", null, "n")))
-                    .isInstanceOf(IllegalStateException.class);
+            verifyNoInteractions(degradedItemCaseService);
+            verify(degradedItemCaseRepository, never()).save(any());
         }
 
         @Test
@@ -1612,10 +1581,13 @@ class ReturnRequestServiceImplTest {
         }
 
         @Test
-        void shipBack_delivered_marksDeliveredAndResolves() {
+        void shipBack_delivered_marksDelivered_keepsInvalidConclusion() {
             ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.INVALID);
             rr.setShipBackStatus(com.rehome.rehome.entity.enums.ShipBackStatus.SHIPPING);
             rr.setShipBackTrackingCode("GHN-SB-1");
+            rr.setResolutionNote("Không hợp lệ: hàng không đúng mô tả");
+            Instant concludedAt = Instant.parse("2026-12-01T03:00:00Z");
+            rr.setResolvedAt(concludedAt);
             when(returnRequestRepository.findByGhnReturnTrackingCode("GHN-SB-1")).thenReturn(Optional.empty());
             when(returnRequestRepository.findByShipBackTrackingCode("GHN-SB-1")).thenReturn(Optional.of(rr));
 
@@ -1624,8 +1596,9 @@ class ReturnRequestServiceImplTest {
             assertThat(rr.getStatus()).isEqualTo(ReturnRequestStatus.INVALID);
             assertThat(rr.getShipBackStatus()).isEqualTo(com.rehome.rehome.entity.enums.ShipBackStatus.DELIVERED);
             assertThat(rr.getShipBackDeliveredAt()).isNotNull();
-            assertThat(rr.getResolvedAt()).isNotNull();
-            assertThat(rr.getResolutionNote()).isEqualTo("Đã gửi lại hàng cho người mua");
+            // B50: không ghi đè kết luận kiểm định của Moderator
+            assertThat(rr.getResolvedAt()).isEqualTo(concludedAt);
+            assertThat(rr.getResolutionNote()).isEqualTo("Không hợp lệ: hàng không đúng mô tả");
             verify(returnRequestRepository).save(rr);
             verify(businessNotifications).returned(eq(rr), any(), anyString(), anyString());
         }
@@ -1713,6 +1686,126 @@ class ReturnRequestServiceImplTest {
             verify(returnRequestRepository).save(rr);
             verify(queueService).dequeue(QueueType.RETURN, RR_ID.toString());
             verify(orderService).refundOrderForReturn(eq(ORDER_ID), anyString());
+        }
+    }
+
+    // ------------------------------------------------------------------ B49: DEGRADED + RELIST hết kỳ
+
+    @Nested
+    class B49ItemActions {
+
+        private final List<String> evidence = List.of("https://img/d1.jpg", "https://img/d2.jpg");
+
+        private Product givenOnSaleAfterRelist(Instant endOfTermDeadline) {
+            Product product = Product.builder().id("PROD-RELIST").name("Áo relist")
+                    .member(Account.builder().id(UUID.randomUUID()).build())
+                    .status(ProductStatus.ON_SALE).endOfTermDeadline(endOfTermDeadline).build();
+            OrderItem orderItem = mock(OrderItem.class);
+            when(orderItem.getProduct()).thenReturn(product);
+            when(orderItemRepository.findAllByOrder_Id(ORDER_ID)).thenReturn(List.of(orderItem));
+            when(productRepository.findByIdForUpdate(product.getId())).thenReturn(Optional.of(product));
+            return product;
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void degraded_opensReturnShippingCase_regardlessOfInspectionFlag(boolean inspectionFlag) {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            rr.setDegraded(inspectionFlag);
+            OrderItem orderItem = givenOrderItem();
+
+            var response = service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("degraded", evidence, "Rách vai"));
+
+            verify(degradedItemCaseService).openForReturn(moderator, rr, orderItem, evidence, "Rách vai");
+            assertThat(rr.getItemAction()).isEqualTo(ReturnedItemAction.DEGRADED);
+            assertThat(rr.getDegraded()).isTrue();
+            assertThat(response.getItemAction()).isEqualTo("DEGRADED");
+            verify(orderService, never()).applyReturnedItemAction(any(), any());
+            verify(orderService, never()).refundOrderForReturn(any(), any());
+        }
+
+        @Test
+        void degraded_caseServiceRejects_itemActionNotSaved() {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            givenOrderItem();
+            when(degradedItemCaseService.openForReturn(any(), any(), any(), any(), any()))
+                    .thenThrow(new com.rehome.rehome.exception.AppException(
+                            com.rehome.rehome.exception.ErrorCode.DEGRADED_ITEM_CASE_PHOTOS_INVALID));
+
+            assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("DEGRADED", List.of("one"), "x")))
+                    .isInstanceOf(com.rehome.rehome.exception.AppException.class);
+
+            assertThat(rr.getItemAction()).isNull();
+            verify(returnRequestRepository, never()).save(rr);
+        }
+
+        @Test
+        void degraded_secondTime_conflict() {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            rr.setItemAction(ReturnedItemAction.DEGRADED);
+
+            assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("DEGRADED", evidence, "x")))
+                    .isInstanceOf(ConflictException.class);
+            verifyNoInteractions(degradedItemCaseService);
+        }
+
+        @Test
+        void relist_termStillRunning_staysOnSale() {
+            givenReturnRequest(ReturnRequestStatus.VALID);
+            Product product = givenOnSaleAfterRelist(Instant.now().plus(10, ChronoUnit.DAYS));
+
+            service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("RELIST"));
+
+            verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.RELIST);
+            assertThat(product.getStatus()).isEqualTo(ProductStatus.ON_SALE);
+            verifyNoInteractions(endOfTermDecisionService);
+        }
+
+        @Test
+        void relist_afterFinalTermEnded_goesToWarehouseAndOpensEndOfTermDecision() {
+            givenReturnRequest(ReturnRequestStatus.VALID);
+            Product product = givenOnSaleAfterRelist(Instant.now().minus(1, ChronoUnit.DAYS));
+
+            service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("RELIST"));
+
+            assertThat(product.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
+            verify(productRepository).save(product);
+            verify(endOfTermDecisionService).createDecision(eq(product), any(Instant.class));
+        }
+
+        @Test
+        void response_termExpired_andDegradedCaseSource() {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            OrderItem orderItem = givenOrderItem();
+            when(orderItem.getProduct().getEndOfTermDeadline()).thenReturn(Instant.now().minus(1, ChronoUnit.HOURS));
+            DegradedItemCase degradedCase = DegradedItemCase.builder().id(UUID.randomUUID())
+                    .source(com.rehome.rehome.entity.enums.DegradedItemCaseSource.RETURN_SHIPPING).build();
+            when(degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(RR_ID))
+                    .thenReturn(Optional.of(degradedCase));
+
+            ReturnRequestResponse response = service.getDetailForModerator(moderator, RR_ID);
+
+            assertThat(response.isTermExpired()).isTrue();
+            assertThat(response.getDegradedCaseId()).isEqualTo(degradedCase.getId().toString());
+            assertThat(response.getDegradedCaseSource()).isEqualTo("RETURN_SHIPPING");
+            assertThat(rr.getId()).isEqualTo(RR_ID);
+        }
+
+        @Test
+        void response_termNotExpired() {
+            givenReturnRequest(ReturnRequestStatus.VALID);
+            OrderItem orderItem = givenOrderItem();
+            when(orderItem.getProduct().getEndOfTermDeadline()).thenReturn(Instant.now().plus(5, ChronoUnit.DAYS));
+
+            ReturnRequestResponse response = service.getDetailForModerator(moderator, RR_ID);
+
+            assertThat(response.isTermExpired()).isFalse();
+            assertThat(response.getDegradedCaseSource()).isNull();
         }
     }
 }

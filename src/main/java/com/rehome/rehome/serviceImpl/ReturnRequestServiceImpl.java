@@ -34,6 +34,8 @@ import com.rehome.rehome.entity.enums.ReturnedItemAction;
 import com.rehome.rehome.entity.enums.ShipBackStatus;
 import com.rehome.rehome.entity.marketplace.ConsignmentReceipt;
 import com.rehome.rehome.entity.marketplace.DegradedItemCase;
+import com.rehome.rehome.component.DegradedCompensationCalculator;
+import com.rehome.rehome.entity.enums.DegradedItemCaseSource;
 import com.rehome.rehome.entity.marketplace.Order;
 import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.Product;
@@ -108,6 +110,8 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     private final ReturnRequestRepository returnRequestRepository;
     private final ReturnRequestPhotoRepository returnRequestPhotoRepository;
     private final DegradedItemCaseRepository degradedItemCaseRepository;
+    private final com.rehome.rehome.service.DegradedItemCaseService degradedItemCaseService;
+    private final com.rehome.rehome.service.EndOfTermDecisionService endOfTermDecisionService;
     private final ProductRepository productRepository;
     private final MemberProfileRepository memberProfileRepository;
     private final ProductPhotoRepository productPhotoRepository;
@@ -486,6 +490,10 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
         ReturnedItemAction requestedAction = StringUtils.hasText(request.getAction())
                 ? parseItemAction(request.getAction()) : null;
+        if (requestedAction == ReturnedItemAction.DEGRADED) {
+            // Báo hỏng cần ảnh + nhận xét riêng: đi qua apply-item-action sau khi kết luận VALID.
+            throw new AppException(ErrorCode.RETURN_ITEM_ACTION_NOT_SUPPORTED);
+        }
         ReturnedItemAction action = resolution == ReturnRequestStatus.VALID && !degraded ? requestedAction : null;
 
         Instant now = Instant.now();
@@ -504,9 +512,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
             businessNotifications.returned(returnRequest, NotificationType.WALLET_EVENT, "Đã hoàn tiền vào ví",
                     "đã hoàn " + returnRequest.getOrder().getTotalAmount() + "đ vào ví của bạn.");
-            if (degraded) {
-                openDegradedItemCase(moderator, returnRequest);
-            } else if (action != null) {
+            if (action != null) {
                 applyItemActionAndNotifySeller(returnRequest, action);
             }
         } else {
@@ -565,12 +571,25 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if (item.getStatus() != ReturnRequestStatus.VALID || item.getItemAction() != null) {
             throw new ConflictException("Return must be VALID and have no item action.", "RETURN_ITEM_ACTION_NOT_ALLOWED");
         }
-        if (Boolean.TRUE.equals(item.getDegraded())) {
-            throw new ConflictException("Degraded items use the compensation workflow.", "RETURN_ITEM_DEGRADED");
+        if (action == ReturnedItemAction.DEGRADED) {
+            // Báo hỏng khi trả về: không dựa vào cờ degraded của lần kiểm hàng trước, ảnh + nhận xét lấy từ request.
+            OrderItem orderItem = orderItemRepository
+                    .findAllByOrder_IdWithProductOrderByIdAsc(item.getOrder().getId())
+                    .stream().findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Đơn không có món hàng."));
+            degradedItemCaseService.openForReturn(moderator, item, orderItem,
+                    request.evidenceImageUrls(), request.conditionNote());
+            item.setItemAction(ReturnedItemAction.DEGRADED);
+            item.setDegraded(true);
+            returnRequestRepository.save(item);
+        } else {
+            if (Boolean.TRUE.equals(item.getDegraded())) {
+                throw new ConflictException("Degraded items use the compensation workflow.", "RETURN_ITEM_DEGRADED");
+            }
+            item.setItemAction(action);
+            returnRequestRepository.save(item);
+            applyItemActionAndNotifySeller(item, action);
         }
-        item.setItemAction(action);
-        returnRequestRepository.save(item);
-        applyItemActionAndNotifySeller(item, action);
         auditLogger.logWarehouseOp(moderator, item.getOrder().getWarehouse(), WarehouseAuditGroup.INVENTORY,
                 "APPLY_RETURN_ITEM_ACTION", "RETURN_REQUEST", id.toString(), action.name(), item.getOrder().getOrderNo());
         return toResponseWithPhotos(item);
@@ -589,78 +608,40 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         return parsed;
     }
 
+    /** Chỉ RELIST và DEGRADED; RETURN_TO_SELLER/DISCARD đã bỏ (còn trong enum cho dữ liệu cũ) → 400. */
     private ReturnedItemAction parseItemAction(String action) {
-        ReturnedItemAction parsed;
-        try {
-            parsed = ReturnedItemAction.valueOf(action.trim().toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("action phải là RELIST, RETURN_TO_SELLER hoặc DISCARD.");
-        }
-        return parsed;
+        String value = action.trim().toUpperCase(Locale.ROOT);
+        if (ReturnedItemAction.RELIST.name().equals(value)) return ReturnedItemAction.RELIST;
+        if (ReturnedItemAction.DEGRADED.name().equals(value)) return ReturnedItemAction.DEGRADED;
+        throw new AppException(ErrorCode.RETURN_ITEM_ACTION_NOT_SUPPORTED);
     }
 
     /**
-     * Áp dụng phương án xử lý hàng trả hợp lệ (không xuống cấp) và báo cho người ký gửi.
-     * RELIST: mở bán lại; RETURN_TO_SELLER: chờ người ký gửi đến quầy nhận (context
-     * RETURN_TO_SELLER_PICKUP); DISCARD: hủy bỏ.
+     * RELIST hàng trả hợp lệ (không xuống cấp). Món còn trong kỳ → ON_SALE như cũ. Món đã qua
+     * endOfTermDeadline → không lên sàn: về WAREHOUSE và mở quyết định cuối kỳ (kèm thông báo),
+     * để không bị đặt mua trong lúc chờ scheduler cuối kỳ gỡ xuống.
      */
     private void applyItemActionAndNotifySeller(ReturnRequest returnRequest, ReturnedItemAction action) {
-        orderService.applyReturnedItemAction(returnRequest.getOrder().getId(), action);
-        if (action == ReturnedItemAction.RELIST) {
-            return;
+        if (action != ReturnedItemAction.RELIST) {
+            throw new IllegalStateException("Chỉ RELIST đi qua đường này: " + action);
         }
-        for (OrderItem orderItem : orderItemRepository
-                .findAllByOrder_IdWithProductOrderByIdAsc(returnRequest.getOrder().getId())) {
-            Product product = orderItem.getProduct();
-            if (product == null || product.getMember() == null) {
+        orderService.applyReturnedItemAction(returnRequest.getOrder().getId(), action);
+
+        Instant now = Instant.now();
+        for (OrderItem orderItem : orderItemRepository.findAllByOrder_Id(returnRequest.getOrder().getId())) {
+            Product product = productRepository.findByIdForUpdate(orderItem.getProduct().getId()).orElse(null);
+            if (product == null || product.getStatus() != ProductStatus.ON_SALE || !isTermExpired(product, now)) {
                 continue;
             }
-            if (action == ReturnedItemAction.RETURN_TO_SELLER) {
-                businessNotifications.product(product, NotificationType.ORDER_UPDATE,
-                        "Hàng trả được gửi lại cho bạn",
-                        "người mua đã trả hàng hợp lệ, vui lòng đến điểm ký gửi "
-                                + (returnRequest.getOrder().getWarehouse() != null
-                                        ? returnRequest.getOrder().getWarehouse().getName() + " " : "")
-                                + "để nhận lại sản phẩm.");
-            } else {
-                businessNotifications.product(product, NotificationType.ORDER_UPDATE,
-                        "Hàng trả đã bị hủy bỏ",
-                        "người mua đã trả hàng hợp lệ, sản phẩm đã được điểm ký gửi xử lý hủy bỏ.");
-            }
+            product.setStatus(ProductStatus.WAREHOUSE);
+            productRepository.save(product);
+            endOfTermDecisionService.createDecision(product, now);
+            log.info(">>>> RELIST hang tra da het ky cuoi, chuyen xu ly cuoi ky: productId={}", product.getId());
         }
     }
 
-    private void openDegradedItemCase(Account moderator, ReturnRequest returnRequest) {
-        OrderItem item = orderItemRepository
-                .findAllByOrder_IdWithProductOrderByIdAsc(returnRequest.getOrder().getId())
-                .stream().findFirst()
-                .orElseThrow(() -> new IllegalStateException("Đơn không có món hàng."));
-
-        BigDecimal baseCompensation = item.getPriceAtOrder()
-                .subtract(item.getPriceAtOrder().multiply(item.getCommissionRateApplied()));
-
-        int decisionDeadlineDays = systemConfigReader.getInt(
-                SystemConfigKeys.DEGRADED_ITEM_DECISION_DAYS, SystemConfigKeys.DEFAULT_DEGRADED_ITEM_DECISION_DAYS);
-
-        DegradedItemCase degradedCase = DegradedItemCase.builder()
-                .product(item.getProduct())
-                .returnRequest(returnRequest)
-                .compensationAmount(baseCompensation)
-                .moderator(moderator)
-                .decisionDeadline(Instant.now().plus(Duration.ofDays(decisionDeadlineDays)))
-                .build();
-
-        degradedItemCaseRepository.save(degradedCase);
-        Product product = item.getProduct();
-        product.setStatus(ProductStatus.WAREHOUSE);
-        productRepository.save(product);
-        businessNotifications.send(item.getProduct().getMember(), NotificationType.TERM_EXPIRY, "Cần chọn phương án cho món xuống cấp",
-                "Món " + item.getProduct().getName() + ": vui lòng chọn phương án trước hạn "
-                        + NotificationFormatting.deadline(degradedCase.getDecisionDeadline()) + ".", NotificationTargetType.DEGRADED_ITEM_CASE, degradedCase.getId());
-
-        auditLogger.logWarehouseOp(moderator, item.getProduct().getWarehouse(), WarehouseAuditGroup.INVENTORY,
-                "OPEN_DEGRADED_CASE", "DEGRADED_ITEM_CASE", degradedCase.getId().toString(), "OPENED",
-                item.getProduct().getId());
+    private static boolean isTermExpired(Product product, Instant now) {
+        return product.getEndOfTermDeadline() != null && !now.isBefore(product.getEndOfTermDeadline());
     }
 
     private int shipBackFeeDeadlineMinutes() {
@@ -877,8 +858,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         if ("delivered".equals(status)) {
             returnRequest.setShipBackStatus(ShipBackStatus.DELIVERED);
             returnRequest.setShipBackDeliveredAt(now);
-            returnRequest.setResolvedAt(now);
-            returnRequest.setResolutionNote("Đã gửi lại hàng cho người mua");
+            // Giữ resolvedAt/resolutionNote của kết luận INVALID: đó là lý do Moderator ghi lúc kiểm định.
             returnRequestRepository.save(returnRequest);
 
             businessNotifications.returned(returnRequest, NotificationType.ORDER_UPDATE,
@@ -1057,8 +1037,8 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         BigDecimal degradedCompensationRate = null;
         if (item != null) {
             Product product = item.getProduct();
-            compensationAmount = item.getPriceAtOrder()
-                    .subtract(item.getPriceAtOrder().multiply(item.getCommissionRateApplied()));
+            compensationAmount = DegradedCompensationCalculator.compensationAmount(
+                    DegradedItemCaseSource.RETURN_SHIPPING, product, item);
             ConsignmentReceipt receipt = product.getConsignmentReceipt();
             BigDecimal rate = receipt != null ? receipt.getDegradedCompensationRate() : null;
             if (rate != null) {
@@ -1079,6 +1059,10 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 degradedCompensationRate = receipt.getDegradedCompensationRate();
             }
         }
+
+        boolean termExpired = item != null && isTermExpired(item.getProduct(), Instant.now());
+        DegradedItemCase degradedCase = degradedItemCaseRepository
+                .findFirstByReturnRequest_IdOrderByCreatedAtDesc(returnRequest.getId()).orElse(null);
 
         return ReturnRequestResponse.builder()
                 .id(returnRequest.getId().toString())
@@ -1146,6 +1130,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .termLengthDays(termLengthDays)
                 .commissionRate(commissionRate)
                 .degradedCompensationRate(degradedCompensationRate)
+                .termExpired(termExpired)
+                .degradedCaseId(degradedCase == null ? null : degradedCase.getId().toString())
+                .degradedCaseSource(degradedCase == null ? null : degradedCase.resolvedSource().name())
                 .build();
     }
 }

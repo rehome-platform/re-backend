@@ -6,24 +6,18 @@ on:
   pull_request:
     branches: [main, develop]
 
+# Push/PR mới lên cùng nhánh thì huỷ run cũ còn đang chạy, không chạy song song vô ích.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: rehome_test
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    # Không cần service Postgres: toàn bộ test chạy trên H2 (src/test/resources/application.properties).
+    # PublicSearchPostgresIT tên *IT nên surefire không chạy nó; nếu muốn bật lại thì thêm
+    # service postgres + failsafe, đừng để container chạy không.
 
     steps:
       - name: Checkout code

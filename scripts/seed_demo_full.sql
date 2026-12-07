@@ -241,7 +241,8 @@ INSERT INTO organization_profiles (
  'https://anhduong.org.vn',
  'Tiếp nhận quần áo cũ còn sử dụng được, phân loại và chuyển tới trẻ em vùng cao, '
  'người lao động khó khăn tại TP.HCM và các tỉnh miền Trung.',
- NULL, 'VERIFIED', NULL, '2a000000-0000-4000-8000-000000000002',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402657/kbnzz8somir3ikj7teoz.png',
+ 'VERIFIED', NULL, '2a000000-0000-4000-8000-000000000002',
  now() - interval '50 days', now() - interval '58 days', NULL,
  'Điểm nhận đồ Ánh Dương - Quận 1', '10 Nguyễn Huệ, Phường Sài Gòn, TP. Hồ Chí Minh',
  10.7745000, 106.7030000, '08:00 - 17:00 (Thứ 2 - Thứ 6)', '0900000031',
@@ -253,7 +254,8 @@ INSERT INTO organization_profiles (
  'Câu lạc bộ / Nhóm tự phát', NULL, 'Hà Nội',
  '30 Tràng Tiền, Phường Cửa Nam, Hà Nội', '0900000032', 'org2@rehome.com', NULL,
  'Nhóm sinh viên tổ chức các đợt thu gom quần áo mùa đông cho học sinh vùng núi phía Bắc.',
- NULL, 'PENDING', NULL, NULL, NULL, now() - interval '6 days', NULL,
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402656/gaidxrkqcde68epbycni.jpg',
+ 'PENDING', NULL, NULL, NULL, now() - interval '6 days', NULL,
  'Điểm nhận đồ CLB - Cầu Giấy', '45 Xuân Thủy, Phường Cầu Giấy, Hà Nội',
  21.0368000, 105.7828000, '17:00 - 21:00 (Thứ 2 - Chủ nhật)', '0900000032',
  'Nguyễn Thị Thanh Thảo', 'Chủ nhiệm', '001301234567',
@@ -265,7 +267,8 @@ INSERT INTO organization_profiles (
  'Quỹ từ thiện', '0398765432', 'Toàn quốc',
  '88 Lê Lợi, Phường Bến Thành, TP. Hồ Chí Minh', '0900000033', 'org3@rehome.com', NULL,
  'Quỹ từ thiện hoạt động trong lĩnh vực hỗ trợ đồ dùng, quần áo cho người vô gia cư.',
- NULL, 'REJECTED',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402655/abiq4asdxuxtjv1dz7py.jpg',
+ 'REJECTED',
  'Giấy phép hoạt động đã hết hiệu lực từ 01/2026. Vui lòng nộp lại giấy phép còn hiệu lực '
  'và ảnh CCCD mặt sau rõ nét hơn.',
  '2a000000-0000-4000-8000-000000000002', NULL,
@@ -280,7 +283,8 @@ INSERT INTO organization_profiles (
  'Tổ chức phi lợi nhuận', '0356789012', 'TP. Hồ Chí Minh',
  '5 Nguyễn Thị Thập, Phường Tân Mỹ, TP. Hồ Chí Minh', '0900000034', 'org4@rehome.com', NULL,
  'Chi hội vận động quyên góp quần áo cũ cho các hộ khó khăn trong phường.',
- NULL, 'VERIFIED', NULL, '2a000000-0000-4000-8000-000000000002',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402656/drkhopjqxzzswma217kw.jpg',
+ 'VERIFIED', NULL, '2a000000-0000-4000-8000-000000000002',
  now() - interval '35 days', now() - interval '40 days', NULL,
  'Điểm nhận đồ CTĐ Tân Mỹ', '5 Nguyễn Thị Thập, Phường Tân Mỹ, TP. Hồ Chí Minh',
  10.7330000, 106.7245000, '08:00 - 17:00 (Thứ 2 - Thứ 6)', '0900000034',
@@ -542,6 +546,8 @@ INSERT INTO receipt_clause_templates (id, display_order, title, body_template, a
 -- Phân bổ 73 món:
 --     53 ON_SALE  (#1-#50 + #62 vừa được nhả ra từ đơn bị huỷ + #69/#70 ảnh nội bộ)
 --      5 SOLD     (#51-#55, đã bán xong qua 5 đơn COMPLETED)
+--      4 SOLD     (#1, #10, #26, #43 - member2 vừa mua, đơn OD-2026-000021..024 COMPLETED
+--                  nhưng CÒN HẠN trả hàng: demo đánh giá + trả hàng, xem bước 10)
 --      4 RESERVED (#58-#61, #71 - đang nằm trong đơn chưa xong)
 --      2 RETURNED / PLATFORM_OWNED (#56, #57 - trả hàng)
 --      1 DESTROYED (#68 - trả hàng hợp lệ, Moderator quyết định tiêu huỷ)
@@ -574,258 +580,123 @@ DECLARE
     v_mod1          uuid := '2a000000-0000-4000-8000-000000000002';
     v_mod2          uuid := '2a000000-0000-4000-8000-000000000003';
     v_mod3          uuid := '2a000000-0000-4000-8000-000000000004';
-    v_photos        jsonb := jsonb_build_object(
-        -- Mỗi sản phẩm một ảnh KHÁC NHAU, đúng loại món (áo thun/sơ mi lấy từ dummyjson
-        -- mens-shirts; đầm/váy liền/jumpsuit từ dummyjson tops + womens-dresses; các loại
-        -- còn lại - polo/len/hoodie/khoác/blazer/kiểu/áo dài/quần jeans/tây/kaki/short/
-        -- jogger/chân váy - từ Wikimedia Commons, đã xác minh từng file thật qua API
-        -- trước khi đưa vào đây). Các khoá T1-T9/B1-B7/D1-D8 dùng ở các bản trước ĐÃ BỊ
-        -- XOÁ hẳn (không còn dòng sản phẩm nào trỏ tới) vì một vài giá trị của chúng
-        -- trùng ảnh với consignment_form_photos/return_request_photos bên dưới - để lại
-        -- key chết mang giá trị trùng ảnh thật vẫn tính là "ảnh lặp lại trong file".
-        -- ÁO THUN (TH1-11, dummyjson mens-shirts)
-        'TH1', 'https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/1.webp',
-        'TH2', 'https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/2.webp',
-        'TH3', 'https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/3.webp',
-        'TH4', 'https://cdn.dummyjson.com/product-images/mens-shirts/blue-&-black-check-shirt/4.webp',
-        'TH5', 'https://upload.wikimedia.org/wikipedia/commons/e/e8/Oversized_t-shirt_with_slightly_baggy_pants.jpg',
-        'TH6', 'https://upload.wikimedia.org/wikipedia/commons/6/60/T-shirt_mocup_gray.jpg',
-        'TH7', 'https://upload.wikimedia.org/wikipedia/commons/b/b3/Ironed_blue_T-shirt_%28001%29.JPG',
-        'TH8', 'https://upload.wikimedia.org/wikipedia/commons/9/9c/Young_North_Indian_man_with_beard_in_white_t-shirt.jpg',
-        'TH9', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-plaid-shirt/1.webp',
-        'TH10', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-plaid-shirt/2.webp',
-        'TH11', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-plaid-shirt/3.webp',
-        'TH12', 'https://cdn.dummyjson.com/product-images/mens-shirts/men-check-shirt/4.webp',
-        -- ÁO SƠ MI (SM1-8, dummyjson mens-shirts, phần còn lại của bộ ảnh)
-        'SM1', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-plaid-shirt/4.webp',
-        'SM2', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-short-sleeve-shirt/1.webp',
-        'SM3', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-short-sleeve-shirt/2.webp',
-        'SM4', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-short-sleeve-shirt/3.webp',
-        'SM5', 'https://cdn.dummyjson.com/product-images/mens-shirts/man-short-sleeve-shirt/4.webp',
-        'SM6', 'https://cdn.dummyjson.com/product-images/mens-shirts/men-check-shirt/1.webp',
-        'SM7', 'https://cdn.dummyjson.com/product-images/mens-shirts/men-check-shirt/2.webp',
-        'SM8', 'https://cdn.dummyjson.com/product-images/mens-shirts/men-check-shirt/3.webp',
-        -- ÁO POLO (PL1-5, Wikimedia Commons)
-        'PL1', 'https://upload.wikimedia.org/wikipedia/commons/f/f8/Example_od_a_polo_Replica_with_logos_on_the_chest%2C_a_big_number_on_the_back_and_a_number_on_the_sleeve.jpg',
-        'PL2', 'https://upload.wikimedia.org/wikipedia/commons/f/f9/Assortimento_di_polo_in_vari_colori.jpg',
-        'PL3', 'https://upload.wikimedia.org/wikipedia/commons/8/86/East_spring_2016_polo_tee_but_sideways.jpg',
-        'PL4', 'https://upload.wikimedia.org/wikipedia/commons/d/d1/Various_colors_of_polo_shirt_at_JCPenney.jpg',
-        'PL5', 'https://upload.wikimedia.org/wikipedia/commons/4/4e/Farm-Fresh_shirt_polo.png',
-        -- ÁO LEN (LE1-5, Wikimedia Commons)
-        'LE1', 'https://upload.wikimedia.org/wikipedia/commons/e/e2/Elijah-Mckenzie-Jackson-in-Red-Sweater-Neutral.jpg',
-        'LE2', 'https://upload.wikimedia.org/wikipedia/commons/3/3b/020251122_174350_Knitwear.jpg',
-        'LE3', 'https://upload.wikimedia.org/wikipedia/commons/7/7a/02025_0192_Knitwear.jpg',
-        'LE4', 'https://upload.wikimedia.org/wikipedia/commons/f/fa/1986_Spring-Summer_knit_set_by_Sonia_Rykiel%2C_Paris_01.jpg',
-        'LE5', 'https://upload.wikimedia.org/wikipedia/commons/8/85/1986_Spring-Summer_knit_set_by_Sonia_Rykiel%2C_Paris_02.jpg',
-        -- ÁO HOODIE / ÁO NỈ (HO1-4, Wikimedia Commons)
-        'HO1', 'https://upload.wikimedia.org/wikipedia/commons/c/c6/2008_Butterfly_Hoodie_by_Damien_Hirst_for_Adrian_Nyman_01.jpg',
-        'HO2', 'https://upload.wikimedia.org/wikipedia/commons/f/f5/2008_Butterfly_Hoodie_by_Damien_Hirst_for_Adrian_Nyman_02.jpg',
-        'HO3', 'https://upload.wikimedia.org/wikipedia/commons/3/36/Bookstore_-_Hoodies_for_sale_-_Tulane_University_2008.jpg',
-        'HO4', 'https://upload.wikimedia.org/wikipedia/commons/8/8c/Vexxille_Seated_outside_in_a_black_hoodie%2C_2022.jpg',
-        -- ÁO KHOÁC (KH1-10, Wikimedia Commons)
-        'KH1', 'https://upload.wikimedia.org/wikipedia/commons/c/c0/Blue_tailored_jacket.jpg',
-        'KH2', 'https://upload.wikimedia.org/wikipedia/commons/8/8e/Bomber_jacket.jpg',
-        'KH3', 'https://upload.wikimedia.org/wikipedia/commons/0/07/Blauw_denim_jasje%2C_objectnr_68398.JPG',
-        'KH4', 'https://upload.wikimedia.org/wikipedia/commons/6/6c/Boardjacket.JPG',
-        'KH5', 'https://upload.wikimedia.org/wikipedia/commons/0/0b/Biotex-travel-jkt-sand-home.jpg',
-        'KH6', 'https://upload.wikimedia.org/wikipedia/commons/a/a3/020211107_132834_Fashion_in_2021%2C_Silesia.jpg',
-        'KH7', 'https://upload.wikimedia.org/wikipedia/commons/f/f1/2025-04-30_Maimarkt_MA_106.jpg',
-        'KH8', 'https://upload.wikimedia.org/wikipedia/commons/d/d2/BH_Tarnjacke.JPG',
-        'KH9', 'https://upload.wikimedia.org/wikipedia/commons/2/21/Baltic_Princess%2C_20220910%2C_Fashion_Street.jpg',
-        'KH10', 'https://upload.wikimedia.org/wikipedia/commons/6/68/95-76-K_Uniform%2C_Working_Khaki%2C_Aviation_Midshipman%2CJacket_%285476583616%29.jpg',
-        -- ÁO BLAZER (BZ1-3, Wikimedia Commons)
-        'BZ1', 'https://upload.wikimedia.org/wikipedia/commons/8/8d/Blazer.JPG',
-        'BZ2', 'https://upload.wikimedia.org/wikipedia/commons/e/e9/Blazer_Jackets_on_Rack_%28Unsplash%29.jpg',
-        'BZ3', 'https://upload.wikimedia.org/wikipedia/commons/9/92/Gray_blazer_brown_shirt_black_split_skirt_sheer_tights_and_strappy_heels_-_modeled_by_Marina_Daschner.jpg'
-    ) || jsonb_build_object(
-        -- Postgres chặn jsonb_build_object quá 100 tham số (50 cặp) 1 lệnh nên phải tách
-        -- làm 3 lệnh rồi nối bằng || - vẫn CÙNG MỘT map, không đổi gì về nội dung/khoá.
-        -- ÁO KIỂU (KI1-4, Wikimedia Commons)
-        'KI1', 'https://upload.wikimedia.org/wikipedia/commons/0/0c/Blouse_%28ST653_2_01%29_-_Kostuum_-_Bloeze_-_MoMu_Antwerp.jpg',
-        'KI2', 'https://upload.wikimedia.org/wikipedia/commons/b/b9/Blouse_%28ST653_2_02%29_-_Kostuum_-_Bloeze_-_MoMu_Antwerp.jpg',
-        'KI3', 'https://upload.wikimedia.org/wikipedia/commons/1/18/Blouse_%28ST653_2_03%29_-_Kostuum_-_Bloeze_-_MoMu_Antwerp.jpg',
-        'KI4', 'https://upload.wikimedia.org/wikipedia/commons/d/db/Aari_blouse_design.jpg',
-        -- ÁO DÀI (AD1, Wikimedia Commons)
-        'AD1', 'https://upload.wikimedia.org/wikipedia/commons/0/03/Ao_Dai_%28modern%29.jpg',
-        -- QUẦN JEANS (JE1-9, Wikimedia Commons)
-        'JE1', 'https://upload.wikimedia.org/wikipedia/commons/d/da/Brown_Dickies_Carpenter_Jeans_New.jpg',
-        'JE2', 'https://upload.wikimedia.org/wikipedia/commons/a/a7/Skinny_Jeans_%28Unsplash%29.jpg',
-        'JE3', 'https://upload.wikimedia.org/wikipedia/commons/8/84/Skinny_jeans_01.jpg',
-        'JE4', 'https://upload.wikimedia.org/wikipedia/commons/1/15/Skinny_jeans_02.jpg',
-        'JE5', 'https://upload.wikimedia.org/wikipedia/commons/d/d1/Skinny_jeans_03.jpg',
-        'JE6', 'https://upload.wikimedia.org/wikipedia/commons/7/76/Skinny_jeans_05.jpg',
-        'JE7', 'https://upload.wikimedia.org/wikipedia/commons/1/1a/Skinny_jeans_jan_2007.jpg',
-        'JE8', 'https://upload.wikimedia.org/wikipedia/commons/c/c8/Girl_low_rise_jeans_autumn_2010.jpg',
-        'JE9', 'https://upload.wikimedia.org/wikipedia/commons/3/3b/Blauwe_jeans%2C_skinny_jeans_model%2C_merk_Revers_Jeans%2C_maat_S36%2C_objectnr_86974-3%281%29.JPG',
-        -- QUẦN TÂY (TY1-6, Wikimedia Commons)
-        'TY1', 'https://upload.wikimedia.org/wikipedia/commons/a/a5/Baggy_Trousers_%289607536711%29.jpg',
-        'TY2', 'https://upload.wikimedia.org/wikipedia/commons/f/fb/Trousers.jpg',
-        'TY3', 'https://upload.wikimedia.org/wikipedia/commons/0/09/Men%27s_trousers_inside_out.jpg',
-        'TY4', 'https://upload.wikimedia.org/wikipedia/commons/6/6f/Basic_trousers_for_men.jpg',
-        'TY5', 'https://upload.wikimedia.org/wikipedia/commons/e/ec/Man_wearing_blue_denim_shirt_with_rolled_sleeves%2C_tan_chinos_1.jpg',
-        'TY6', 'https://upload.wikimedia.org/wikipedia/commons/a/a8/Chino_pants_close-up_-_DSC02850.JPG',
-        -- TY7 dùng lại ảnh TY4 (hết ảnh riêng trong bộ TY1-6) - chỉ demo trạng thái, không
-        -- ảnh hưởng gì tới logic.
-        'TY7', 'https://upload.wikimedia.org/wikipedia/commons/6/6f/Basic_trousers_for_men.jpg',
-        -- QUẦN KAKI (KA1-5, Wikimedia Commons)
-        'KA1', 'https://upload.wikimedia.org/wikipedia/commons/7/77/Chino_Pant_Stack.jpg',
-        'KA2', 'https://upload.wikimedia.org/wikipedia/commons/3/3e/Chino_pants.jpg',
-        'KA3', 'https://upload.wikimedia.org/wikipedia/commons/4/45/Khaki_Cargo_Pants_Front.jpg',
-        'KA4', 'https://upload.wikimedia.org/wikipedia/commons/d/d6/Khaki_Cargo_Pants_Side.jpg',
-        'KA5', 'https://upload.wikimedia.org/wikipedia/commons/7/7b/Khaki_Cargo_Pants_Pockets1.jpg',
-        -- QUẦN SHORT (SH1-5, Wikimedia Commons)
-        'SH1', 'https://upload.wikimedia.org/wikipedia/commons/6/60/Bermuda_%28clothing%29.jpg',
-        'SH2', 'https://upload.wikimedia.org/wikipedia/commons/4/45/Cargo_shorts.jpg',
-        'SH3', 'https://upload.wikimedia.org/wikipedia/commons/a/a7/Alpenflage_Shorts.jpg',
-        'SH4', 'https://upload.wikimedia.org/wikipedia/commons/3/30/Orange_men%27s_shorts_for_sale_at_Target.jpg',
-        'SH5', 'https://upload.wikimedia.org/wikipedia/commons/9/95/Brown_Yellow_White_Plaid_%283168536754%29.jpg',
-        -- QUẦN JOGGER / THỂ THAO (JG1-2, Wikimedia Commons)
-        'JG1', 'https://upload.wikimedia.org/wikipedia/commons/4/4b/Corteiz_Alcatraz_Joggers.jpg',
-        'JG2', 'https://upload.wikimedia.org/wikipedia/commons/c/c3/Sweatpants.jpg',
-        -- CHÂN VÁY (CV1-6, Wikimedia Commons)
-        'CV1', 'https://upload.wikimedia.org/wikipedia/commons/9/90/A-line_skirt.jpg',
-        'CV2', 'https://upload.wikimedia.org/wikipedia/commons/e/ea/A-line_skirts.jpg',
-        'CV3', 'https://upload.wikimedia.org/wikipedia/commons/b/b6/Long-Skirt_%28Flare-Maxi-Type%29.jpg',
-        'CV4', 'https://upload.wikimedia.org/wikipedia/commons/b/be/Longskirt%28Flaretype_Flourpattern%29.jpg',
-        'CV5', 'https://upload.wikimedia.org/wikipedia/commons/e/e3/Falda_Jean_Negra.jpg',
-        'CV6', 'https://upload.wikimedia.org/wikipedia/commons/c/c5/Black_Turtleneck_T-shirt%2C_Leopard_Print_Skater_Skirt%2C_and_Heart_Print_Tights_%2816919126582%29.jpg'
-    ) || jsonb_build_object(
-        -- ĐẦM (DA1-8, dummyjson tops + womens-dresses)
-        'DA1', 'https://cdn.dummyjson.com/product-images/tops/blue-frock/1.webp',
-        'DA2', 'https://cdn.dummyjson.com/product-images/tops/blue-frock/2.webp',
-        'DA3', 'https://cdn.dummyjson.com/product-images/tops/girl-summer-dress/1.webp',
-        'DA4', 'https://cdn.dummyjson.com/product-images/tops/gray-dress/1.webp',
-        'DA5', 'https://cdn.dummyjson.com/product-images/tops/short-frock/1.webp',
-        'DA6', 'https://cdn.dummyjson.com/product-images/tops/tartan-dress/1.webp',
-        'DA7', 'https://cdn.dummyjson.com/product-images/womens-dresses/black-women''s-gown/1.webp',
-        'DA8', 'https://cdn.dummyjson.com/product-images/womens-dresses/corset-leather-with-skirt/1.webp',
-        -- VÁY LIỀN (VY1-6, dummyjson womens-dresses + tops)
-        'VY1', 'https://cdn.dummyjson.com/product-images/womens-dresses/corset-with-black-skirt/1.webp',
-        'VY2', 'https://cdn.dummyjson.com/product-images/womens-dresses/corset-with-black-skirt/2.webp',
-        'VY3', 'https://cdn.dummyjson.com/product-images/womens-dresses/dress-pea/1.webp',
-        'VY4', 'https://cdn.dummyjson.com/product-images/womens-dresses/marni-red-&-black-suit/1.webp',
-        'VY5', 'https://cdn.dummyjson.com/product-images/tops/girl-summer-dress/2.webp',
-        'VY6', 'https://cdn.dummyjson.com/product-images/tops/gray-dress/2.webp',
-        -- JUMPSUIT (JP1, dummyjson womens-dresses)
-        'JP1', 'https://cdn.dummyjson.com/product-images/womens-dresses/marni-red-&-black-suit/2.webp',
-        -- Ảnh NỘI BỘ (uploads/products/...) - chỉ 2 ảnh này thử đồ AI mới chạy được
-        'LT', '/files/seed/tryon/top.png',
-        'LB', '/files/seed/tryon/bottom.png');
 BEGIN
 FOR r IN
     SELECT * FROM (VALUES
     -- ord, sku, tên sản phẩm, danh mục, thương hiệu, size, giá chốt, giá hiện tại,
     --   người ký gửi (11..20 = member1..member10), số ngày đã ký gửi, kỳ ép (NULL = tự tính),
-    --   trạng thái, ảnh 1, ảnh 2, tình trạng hàng
+    --   trạng thái, link ảnh 1, link ảnh 2 (NULL = không có), tình trạng hàng
+    --   Link ảnh lấy từ scripts/seed_product_images.sql - đổi ảnh thì sửa CẢ HAI file
+    --   (hoặc chỉ sửa file kia rồi chạy nó sau file này).
     -- ---------------------------------------------------------------- ÁO THUN (TOP)
-    (  1, 'HCM-AT-000001',  'Áo thun Uniqlo cotton trắng trơn',        'Áo thun',  'Uniqlo',           'M',  150000, 150000, 13, 12, NULL, 'ON_SALE', 'TH1', 'TH2',  'Như mới, chỉ mặc 2 lần, không giãn cổ'),
-    (  2, 'HCM-AT-000002',  'Áo thun Coolmate Excool đen',             'Áo thun',  'Coolmate',         'L',  120000, 120000, 15,  8, NULL, 'ON_SALE', 'TH3', NULL,  'Còn 90%, vải mát, không xù lông'),
-    (  3, 'HN-AT-000003',   'Áo thun Routine in họa tiết',             'Áo thun',  'Routine',          'M',  135000, 135000, 14, 20, NULL, 'ON_SALE', 'TH4', NULL,  'Còn 85%, hình in còn rõ, không bong'),
-    (  4, 'HCM-AT-000004',  'Áo thun The Blue Tshirt form oversize',   'Áo thun',  'The Blue Tshirt',  'XL', 180000, 180000, 16,  5, NULL, 'ON_SALE', 'TH5', 'TH6',  'Như mới, còn nguyên tem'),
-    (  5, 'HN-AT-000005',   'Áo thun Nike Dri-FIT xanh navy',          'Áo thun',  'Nike',             'S',  230000, 210000, 17, 33, NULL, 'ON_SALE', 'TH7', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
+    (  1, 'HCM-AT-000001',  'Áo thun Uniqlo cotton trắng trơn',        'Áo thun',  'Uniqlo',           'M',  150000, 150000, 13, 12, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399705/uw7ugzj1u3otmwqtctfr.jpg', NULL,  'Như mới, chỉ mặc 2 lần, không giãn cổ'),
+    (  2, 'HCM-AT-000002',  'Áo thun Coolmate Excool đen',             'Áo thun',  'Coolmate',         'L',  120000, 120000, 15,  8, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399706/rowfiuejxs8ovqdvpmfr.jpg', NULL,  'Còn 90%, vải mát, không xù lông'),
+    (  3, 'HN-AT-000003',   'Áo thun Routine in họa tiết',             'Áo thun',  'Routine',          'M',  135000, 135000, 14, 20, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/qhwpczvss2xplpdp2tge.jpg', NULL,  'Còn 85%, hình in còn rõ, không bong'),
+    (  4, 'HCM-AT-000004',  'Áo thun The Blue Tshirt form oversize',   'Áo thun',  'The Blue Tshirt',  'XL', 180000, 180000, 16,  5, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399705/wkgqobapldbgtmbs3wzw.jpg', NULL,  'Như mới, còn nguyên tem'),
+    (  5, 'HN-AT-000005',   'Áo thun Nike Dri-FIT xanh navy',          'Áo thun',  'Nike',             'S',  230000, 210000, 17, 33, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/x0xc3ggho7gz02iqb8pl.jpg', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
     -- -------------------------------------------------------------- ÁO SƠ MI (TOP)
-    (  6, 'HCM-ASM-000006', 'Áo sơ mi Zara trắng tay dài',             'Áo sơ mi', 'Zara',             'M',  320000, 320000, 13, 15, NULL, 'ON_SALE', 'SM1', 'SM2',  'Như mới, không vết bẩn ở cổ và tay'),
-    (  7, 'HCM-ASM-000007', 'Áo sơ mi Owen kẻ sọc xanh',               'Áo sơ mi', 'Owen',             'L',  280000, 280000, 15, 25, NULL, 'ON_SALE', 'SM3', NULL,  'Còn 90%, vải không nhăn, cúc đủ'),
-    (  8, 'HN-ASM-000008',  'Áo sơ mi Uniqlo Oxford xanh nhạt',        'Áo sơ mi', 'Uniqlo',           'M',  250000, 250000, 14, 40, NULL, 'ON_SALE', 'SM4', NULL,  'Còn 85%, bạc nhẹ ở cổ tay, đang ở kỳ 2'),
-    (  9, 'HN-ASM-000009',  'Áo sơ mi Biluxury dài tay đen',           'Áo sơ mi', 'Biluxury',         'XL', 230000, 230000, 17, 10, NULL, 'ON_SALE', 'SM5', NULL,  'Như mới, mua sai size nên chưa mặc'),
+    (  6, 'HCM-ASM-000006', 'Áo sơ mi Zara trắng tay dài',             'Áo sơ mi', 'Zara',             'M',  320000, 320000, 13, 15, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/bapqjon3mq8sppgxd85s.jpg', NULL,  'Như mới, không vết bẩn ở cổ và tay'),
+    (  7, 'HCM-ASM-000007', 'Áo sơ mi Owen kẻ sọc xanh',               'Áo sơ mi', 'Owen',             'L',  280000, 280000, 15, 25, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/opqudnhlmig3tetq1z8y.jpg', NULL,  'Còn 90%, vải không nhăn, cúc đủ'),
+    (  8, 'HN-ASM-000008',  'Áo sơ mi Uniqlo Oxford xanh nhạt',        'Áo sơ mi', 'Uniqlo',           'M',  250000, 250000, 14, 40, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/elljupbfvwqik8myrb1r.jpg', NULL,  'Còn 85%, bạc nhẹ ở cổ tay, đang ở kỳ 2'),
+    (  9, 'HN-ASM-000009',  'Áo sơ mi Biluxury dài tay đen',           'Áo sơ mi', 'Biluxury',         'XL', 230000, 230000, 17, 10, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399703/klmcxvo03ux7rywf62gr.jpg', NULL,  'Như mới, mua sai size nên chưa mặc'),
     -- --------------------------------------------------------------- ÁO POLO (TOP)
-    ( 10, 'HCM-AP-000010',  'Áo polo Yame xanh rêu',                   'Áo polo',  'Yame',             'L',  190000, 190000, 16, 18, NULL, 'ON_SALE', 'PL1', NULL,  'Còn 90%, cổ áo còn đứng'),
-    ( 11, 'HN-AP-000011',   'Áo polo Adidas trắng viền đen',           'Áo polo',  'Adidas',           'M',  220000, 220000, 19,  6, NULL, 'ON_SALE', 'PL2', 'PL3',  'Như mới, còn nguyên logo thêu'),
+    ( 10, 'HCM-AP-000010',  'Áo polo Yame xanh rêu',                   'Áo polo',  'Yame',             'L',  190000, 190000, 16, 18, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/rezne0z7hqfcfwzvqwiv.jpg', NULL,  'Còn 90%, cổ áo còn đứng'),
+    ( 11, 'HN-AP-000011',   'Áo polo Adidas trắng viền đen',           'Áo polo',  'Adidas',           'M',  220000, 220000, 19,  6, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/wcxylxzwpu2jga6gesos.jpg', NULL,  'Như mới, còn nguyên logo thêu'),
     -- ---------------------------------------------------------------- ÁO LEN (TOP)
-    ( 12, 'HCM-AL-000012',  'Áo len H&M cổ tròn màu be',               'Áo len',   'H&M',              'M',  240000, 240000, 13, 28, NULL, 'ON_SALE', 'LE1', NULL,  'Còn 85%, xù lông nhẹ ở vùng nách'),
-    ( 13, 'HN-AL-000013',   'Áo len Canifa dệt kim xám',               'Áo len',   'Canifa',           'S',  290000, 260000, 14, 44, NULL, 'ON_SALE', 'LE2', NULL,  'Còn 85%, đã giảm giá, dáng vẫn đẹp'),
+    ( 12, 'HCM-AL-000012',  'Áo len H&M cổ tròn màu be',               'Áo len',   'H&M',              'M',  240000, 240000, 13, 28, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/vmbpnlg08eqteahavmqh.jpg', NULL,  'Còn 85%, xù lông nhẹ ở vùng nách'),
+    ( 13, 'HN-AL-000013',   'Áo len Canifa dệt kim xám',               'Áo len',   'Canifa',           'S',  290000, 260000, 14, 44, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/x2nodkyq7ktwsfqoajr8.jpg', NULL,  'Còn 85%, đã giảm giá, dáng vẫn đẹp'),
     -- ----------------------------------------------------- ÁO HOODIE / ÁO NỈ (TOP)
-    ( 14, 'HCM-AHAN-000014','Áo hoodie Champion nỉ bông xám',          'Áo hoodie / Áo nỉ', 'Champion','L',  350000, 350000, 15,  9, NULL, 'ON_SALE', 'HO1', 'HO2',  'Như mới, bông còn dày, dây mũ đủ'),
-    ( 15, 'HCM-AHAN-000015','Áo nỉ Puma cổ tròn đen',                  'Áo hoodie / Áo nỉ', 'Puma',    'M',  290000, 290000, 16, 22, NULL, 'ON_SALE', 'HO3', NULL,  'Còn 90%, không bai bo tay'),
-    ( 16, 'HN-AHAN-000016', 'Áo hoodie Converse in logo trước',        'Áo hoodie / Áo nỉ', 'Converse','XL', 350000, 310000, 17, 65, NULL, 'ON_SALE', 'HO4', NULL,  'Còn 80%, đã sang kỳ 3 nên giảm giá'),
+    ( 14, 'HCM-AHAN-000014','Áo hoodie Champion nỉ bông xám',          'Áo hoodie / Áo nỉ', 'Champion','L',  350000, 350000, 15,  9, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/qifmo5dxlybcdr6am6ht.jpg', NULL,  'Như mới, bông còn dày, dây mũ đủ'),
+    ( 15, 'HCM-AHAN-000015','Áo nỉ Puma cổ tròn đen',                  'Áo hoodie / Áo nỉ', 'Puma',    'M',  290000, 290000, 16, 22, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/qmavwrovpx23goqmclsc.jpg', NULL,  'Còn 90%, không bai bo tay'),
+    ( 16, 'HN-AHAN-000016', 'Áo hoodie Converse in logo trước',        'Áo hoodie / Áo nỉ', 'Converse','XL', 350000, 310000, 17, 65, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/zzvgnjlmkqombq1dziq0.jpg', NULL,  'Còn 80%, đã sang kỳ 3 nên giảm giá'),
     -- -------------------------------------------------------------- ÁO KHOÁC (TOP)
-    ( 17, 'HCM-AK-000017',  'Áo khoác jean Levi''s trucker',           'Áo khoác', 'Levi''s',          'M',  520000, 520000, 13,  3, NULL, 'ON_SALE', 'KH1', 'KH2',  'Như mới, cúc đồng còn sáng'),
-    ( 18, 'HCM-AK-000018',  'Áo khoác gió Uniqlo chống nước',          'Áo khoác', 'Uniqlo',           'L',  450000, 450000, 11, 14, NULL, 'ON_SALE', 'KH3', NULL,  'Còn 90%, khoá kéo mượt'),
-    ( 19, 'HN-AK-000019',   'Áo khoác bomber Zara đen',                'Áo khoác', 'Zara',             'M',  520000, 480000, 14, 31, NULL, 'ON_SALE', 'KH4', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
-    ( 20, 'HN-AK-000020',   'Áo khoác phao Canifa lông vũ',            'Áo khoác', 'Canifa',           'XL', 650000, 650000, 19,  7, NULL, 'ON_SALE', 'KH5', 'KH6',  'Như mới, mặc 1 mùa đông, không bục chỉ'),
+    ( 17, 'HCM-AK-000017',  'Áo khoác jean Levi''s trucker',           'Áo khoác', 'Levi''s',          'M',  520000, 520000, 13,  3, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/px1epjvcppn6e8wsdr9q.jpg', NULL,  'Như mới, cúc đồng còn sáng'),
+    ( 18, 'HCM-AK-000018',  'Áo khoác gió Uniqlo chống nước',          'Áo khoác', 'Uniqlo',           'L',  450000, 450000, 11, 14, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/ym2agnps6ehfunnih1og.jpg', NULL,  'Còn 90%, khoá kéo mượt'),
+    ( 19, 'HN-AK-000019',   'Áo khoác bomber Zara đen',                'Áo khoác', 'Zara',             'M',  520000, 480000, 14, 31, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/t1upt6jhzpdn7hmczyct.jpg', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
+    ( 20, 'HN-AK-000020',   'Áo khoác phao Canifa lông vũ',            'Áo khoác', 'Canifa',           'XL', 650000, 650000, 19,  7, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/qjpomirkwclbhrmudz5y.jpg', NULL,  'Như mới, mặc 1 mùa đông, không bục chỉ'),
     -- ------------------------------------------------------------- ÁO BLAZER (TOP)
-    ( 21, 'HCM-AB-000021',  'Áo blazer Mango xám công sở',             'Áo blazer','Mango',            'M',  540000, 540000, 15, 11, NULL, 'ON_SALE', 'BZ1', NULL,  'Như mới, đã giặt khô, không nhăn'),
-    ( 22, 'HN-AB-000022',   'Áo blazer IVY moda dáng lửng',            'Áo blazer','IVY moda',         'S',  580000, 580000, 17, 26, NULL, 'ON_SALE', 'BZ2', NULL,  'Còn 90%, lớp lót nguyên vẹn'),
+    ( 21, 'HCM-AB-000021',  'Áo blazer Mango xám công sở',             'Áo blazer','Mango',            'M',  540000, 540000, 15, 11, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399700/qgaax8frlhub8pt3rzsi.jpg', NULL,  'Như mới, đã giặt khô, không nhăn'),
+    ( 22, 'HN-AB-000022',   'Áo blazer IVY moda dáng lửng',            'Áo blazer','IVY moda',         'S',  580000, 580000, 17, 26, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399700/menfz5rxas5010as5meu.jpg', NULL,  'Còn 90%, lớp lót nguyên vẹn'),
     -- -------------------------------------------------------------- ÁO KIỂU (TOP)
-    ( 23, 'HCM-AK2-000023', 'Áo kiểu Elise tay bồng trắng',            'Áo kiểu',  'Elise',            'S',  330000, 330000, 15, 16, NULL, 'ON_SALE', 'KI1', NULL,  'Như mới, vải lụa không rút'),
-    ( 24, 'HN-AK2-000024',  'Áo kiểu Mango cổ vuông hồng',             'Áo kiểu',  'Mango',            'M',  300000, 300000, 14,  4, NULL, 'ON_SALE', 'KI2', NULL,  'Như mới, còn nguyên tem giá'),
+    ( 23, 'HCM-AK2-000023', 'Áo kiểu Elise tay bồng trắng',            'Áo kiểu',  'Elise',            'S',  330000, 330000, 15, 16, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399700/mxtda3dnzrtxghzlyacl.jpg', NULL,  'Như mới, vải lụa không rút'),
+    ( 24, 'HN-AK2-000024',  'Áo kiểu Mango cổ vuông hồng',             'Áo kiểu',  'Mango',            'M',  300000, 300000, 14,  4, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399700/tklvkvunmfpawhrzfwuy.jpg', NULL,  'Như mới, còn nguyên tem giá'),
     -- ---------------------------------------------------------- QUẦN JEANS (BOTTOM)
-    ( 25, 'HCM-QJ-000025',  'Quần jeans Levi''s 501 ống đứng',         'Quần jeans','Levi''s',         '32', 420000, 420000, 13, 13, NULL, 'ON_SALE', 'JE1', 'JE2',  'Còn 90%, form đứng, đường chỉ nguyên'),
-    ( 26, 'HCM-QJ-000026',  'Quần jeans H&M slim fit xanh đậm',        'Quần jeans','H&M',             '30', 320000, 320000, 16, 19, NULL, 'ON_SALE', 'JE3', NULL,  'Còn 85%, bạc nhẹ ở đầu gối'),
-    ( 27, 'HN-QJ-000027',   'Quần jeans Uniqlo ống suông',             'Quần jeans','Uniqlo',          '31', 390000, 350000, 14, 36, NULL, 'ON_SALE', 'JE4', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
-    ( 28, 'HCM-QJ-000028',  'Quần jeans Zara baggy xanh nhạt',         'Quần jeans','Zara',            '29', 380000, 380000, 15,  2, NULL, 'ON_SALE', 'JE5', 'JE6',  'Như mới, chưa qua sử dụng'),
-    ( 29, 'HN-QJ-000029',   'Quần jeans Routine rách gối',             'Quần jeans','Routine',         '32', 330000, 290000, 17, 72, NULL, 'ON_SALE', 'JE7', NULL,  'Còn 80%, rách gối là thiết kế, kỳ 3'),
+    ( 25, 'HCM-QJ-000025',  'Quần jeans Levi''s 501 ống đứng',         'Quần jeans','Levi''s',         '32', 420000, 420000, 13, 13, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399700/woikdtlndxlv3t7wsq1y.jpg', NULL,  'Còn 90%, form đứng, đường chỉ nguyên'),
+    ( 26, 'HCM-QJ-000026',  'Quần jeans H&M slim fit xanh đậm',        'Quần jeans','H&M',             '30', 320000, 320000, 16, 19, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/q1xq2fhcs5lahyuperla.jpg', NULL,  'Còn 85%, bạc nhẹ ở đầu gối'),
+    ( 27, 'HN-QJ-000027',   'Quần jeans Uniqlo ống suông',             'Quần jeans','Uniqlo',          '31', 390000, 350000, 14, 36, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/mqhnucuhjrymjaff2aqw.jpg', NULL,  'Còn 90%, đã giảm giá sang kỳ 2'),
+    ( 28, 'HCM-QJ-000028',  'Quần jeans Zara baggy xanh nhạt',         'Quần jeans','Zara',            '29', 380000, 380000, 15,  2, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/gznsspmvrgxqfwfq6qtw.jpg', NULL,  'Như mới, chưa qua sử dụng'),
+    ( 29, 'HN-QJ-000029',   'Quần jeans Routine rách gối',             'Quần jeans','Routine',         '32', 330000, 290000, 17, 72, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/yzu1lth8gptb6puouis3.jpg', NULL,  'Còn 80%, rách gối là thiết kế, kỳ 3'),
     -- ----------------------------------------------------------- QUẦN TÂY (BOTTOM)
-    ( 30, 'HCM-QT-000030',  'Quần tây Owen đen ống côn',               'Quần tây', 'Owen',             '32', 280000, 280000, 16, 21, NULL, 'ON_SALE', 'TY1', NULL,  'Còn 90%, không bóng vải, gấu nguyên'),
-    ( 31, 'HN-QT-000031',   'Quần tây Biluxury xám chì',               'Quần tây', 'Biluxury',         '30', 260000, 260000, 19,  9, NULL, 'ON_SALE', 'TY2', NULL,  'Như mới, mặc 3 lần đi làm'),
-    ( 32, 'HCM-QT-000032',  'Quần tây Mango nữ ống rộng',              'Quần tây', 'Mango',            'M',  310000, 310000, 15, 29, NULL, 'ON_SALE', 'TY3', NULL,  'Còn 90%, cạp chun còn tốt'),
+    ( 30, 'HCM-QT-000030',  'Quần tây Owen đen ống côn',               'Quần tây', 'Owen',             '32', 280000, 280000, 16, 21, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/f4xuy86ha4q966fz442e.jpg', NULL,  'Còn 90%, không bóng vải, gấu nguyên'),
+    ( 31, 'HN-QT-000031',   'Quần tây Biluxury xám chì',               'Quần tây', 'Biluxury',         '30', 260000, 260000, 19,  9, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/c8fhkimhcdgl7yy2rxgl.jpg', NULL,  'Như mới, mặc 3 lần đi làm'),
+    ( 32, 'HCM-QT-000032',  'Quần tây Mango nữ ống rộng',              'Quần tây', 'Mango',            'M',  310000, 310000, 15, 29, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/ret7ssx3ujqviwefrfuh.jpg', NULL,  'Còn 90%, cạp chun còn tốt'),
     -- ---------------------------------------------------------- QUẦN KAKI (BOTTOM)
-    ( 33, 'HCM-QK-000033',  'Quần kaki Uniqlo be ống đứng',            'Quần kaki','Uniqlo',           '31', 250000, 250000, 13, 17, NULL, 'ON_SALE', 'KA1', NULL,  'Còn 90%, màu chưa phai'),
-    ( 34, 'HN-QK-000034',   'Quần kaki Coolmate xanh rêu',             'Quần kaki','Coolmate',         '32', 220000, 220000, 14,  1, NULL, 'ON_SALE', 'KA2', NULL,  'Như mới, vừa nhập kho hôm nay'),
+    ( 33, 'HCM-QK-000033',  'Quần kaki Uniqlo be ống đứng',            'Quần kaki','Uniqlo',           '31', 250000, 250000, 13, 17, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/v6a1rf9kc9mvtmb9gb7i.jpg', NULL,  'Còn 90%, màu chưa phai'),
+    ( 34, 'HN-QK-000034',   'Quần kaki Coolmate xanh rêu',             'Quần kaki','Coolmate',         '32', 220000, 220000, 14,  1, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/jzozoacv4yi776mcklve.jpg', NULL,  'Như mới, vừa nhập kho hôm nay'),
     -- --------------------------------------------------------- QUẦN SHORT (BOTTOM)
-    ( 35, 'HCM-QS-000035',  'Quần short jeans Zara lưng cao',          'Quần short','Zara',            '28', 190000, 190000, 15, 24, NULL, 'ON_SALE', 'SH1', NULL,  'Còn 90%, không sờn gấu'),
-    ( 36, 'HN-QS-000036',   'Quần short thể thao Nike',                'Quần short','Nike',            'L',  160000, 160000, 17, 12, NULL, 'ON_SALE', 'SH2', NULL,  'Còn 85%, chun lưng còn đàn hồi'),
+    ( 35, 'HCM-QS-000035',  'Quần short jeans Zara lưng cao',          'Quần short','Zara',            '28', 190000, 190000, 15, 24, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/ycnyi8dlo0xivztqgmdj.jpg', NULL,  'Còn 90%, không sờn gấu'),
+    ( 36, 'HN-QS-000036',   'Quần short thể thao Nike',                'Quần short','Nike',            'L',  160000, 160000, 17, 12, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/ekrraflplrsryi7jafob.jpg', NULL,  'Còn 85%, chun lưng còn đàn hồi'),
     -- ------------------------------------------------ QUẦN JOGGER/THỂ THAO (BOTTOM)
-    ( 37, 'HCM-QJQTT-000037','Quần jogger Adidas 3 sọc đen',           'Quần jogger / Quần thể thao','Adidas','M', 280000, 280000, 16,  6, NULL, 'ON_SALE', 'JG1', NULL, 'Như mới, 3 sọc còn nguyên'),
-    ( 38, 'HN-QJQTT-000038', 'Quần thể thao Puma co giãn',             'Quần jogger / Quần thể thao','Puma',  'L', 270000, 240000, 19, 61, NULL, 'ON_SALE', 'JG2', NULL, 'Còn 80%, đã giảm giá, kỳ 3'),
+    ( 37, 'HCM-QJQTT-000037','Quần jogger Adidas 3 sọc đen',           'Quần jogger / Quần thể thao','Adidas','M', 280000, 280000, 16,  6, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/z0pyz5vxd1zhvz8tecne.jpg', NULL, 'Như mới, 3 sọc còn nguyên'),
+    ( 38, 'HN-QJQTT-000038', 'Quần thể thao Puma co giãn',             'Quần jogger / Quần thể thao','Puma',  'L', 270000, 240000, 19, 61, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/yrjzr5wrzp17rjqijnxs.jpg', NULL, 'Còn 80%, đã giảm giá, kỳ 3'),
     -- ----------------------------------------------------------- CHÂN VÁY (BOTTOM)
-    ( 39, 'HCM-CV-000039',  'Chân váy xếp ly Elise đen',               'Chân váy', 'Elise',            'S',  270000, 270000, 15, 10, NULL, 'ON_SALE', 'CV1', 'CV2',  'Như mới, ly còn sắc nét'),
-    ( 40, 'HCM-CV-000040',  'Chân váy jeans H&M chữ A',                'Chân váy', 'H&M',              'M',  230000, 230000, 11, 23, NULL, 'ON_SALE', 'CV3', NULL,  'Còn 90%, khoá sau trơn'),
-    ( 41, 'HN-CV-000041',   'Chân váy dài IVY moda hoa nhí',           'Chân váy', 'IVY moda',         'M',  320000, 320000, 14,  5, NULL, 'ON_SALE', 'CV4', NULL,  'Như mới, vải mềm không xước'),
+    ( 39, 'HCM-CV-000039',  'Chân váy xếp ly Elise đen',               'Chân váy', 'Elise',            'S',  270000, 270000, 15, 10, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/ftpjukhpbnbya2hjsu8h.jpg', NULL,  'Như mới, ly còn sắc nét'),
+    ( 40, 'HCM-CV-000040',  'Chân váy jeans H&M chữ A',                'Chân váy', 'H&M',              'M',  230000, 230000, 11, 23, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/fu8f7xupsobhet1zv9z3.jpg', NULL,  'Còn 90%, khoá sau trơn'),
+    ( 41, 'HN-CV-000041',   'Chân váy dài IVY moda hoa nhí',           'Chân váy', 'IVY moda',         'M',  320000, 320000, 14,  5, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/mwnk6hhsnwbwgwj6okwl.jpg', NULL,  'Như mới, vải mềm không xước'),
     -- ------------------------------------------------------------------ ĐẦM (DRESS)
-    ( 42, 'HCM-D-000042',   'Đầm dạ hội Elise đen dài',                'Đầm',      'Elise',            'M',  780000, 780000, 15,  7, NULL, 'ON_SALE', 'DA1', 'DA2',  'Như mới, mặc 1 lần dự tiệc'),
-    ( 43, 'HCM-D-000043',   'Đầm suông Zara hoa nhí',                  'Đầm',      'Zara',             'S',  420000, 420000, 13, 27, NULL, 'ON_SALE', 'DA3', NULL,  'Còn 90%, hoa văn còn tươi'),
-    ( 44, 'HN-D-000044',    'Đầm công sở Mango xám',                   'Đầm',      'Mango',            'M',  450000, 450000, 14, 15, NULL, 'ON_SALE', 'DA4', NULL,  'Còn 90%, không bai vai'),
-    ( 45, 'HN-D-000045',    'Đầm maxi IVY moda họa tiết',              'Đầm',      'IVY moda',         'L',  620000, 560000, 17, 81, NULL, 'ON_SALE', 'DA5', NULL,  'Còn 80%, đã giảm giá, kỳ cuối'),
+    ( 42, 'HCM-D-000042',   'Đầm dạ hội Elise đen dài',                'Đầm',      'Elise',            'M',  780000, 780000, 15,  7, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/qiigndjia6yxrdcxh001.jpg', NULL,  'Như mới, mặc 1 lần dự tiệc'),
+    ( 43, 'HCM-D-000043',   'Đầm suông Zara hoa nhí',                  'Đầm',      'Zara',             'S',  420000, 420000, 13, 27, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/oltz5908xgbh0kk36xbt.jpg', NULL,  'Còn 90%, hoa văn còn tươi'),
+    ( 44, 'HN-D-000044',    'Đầm công sở Mango xám',                   'Đầm',      'Mango',            'M',  450000, 450000, 14, 15, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/psbb26cq9rfxcgf2sens.jpg', NULL,  'Còn 90%, không bai vai'),
+    ( 45, 'HN-D-000045',    'Đầm maxi IVY moda họa tiết',              'Đầm',      'IVY moda',         'L',  620000, 560000, 17, 81, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399697/eaqtxrjblddddc5xcrmz.jpg', NULL,  'Còn 80%, đã giảm giá, kỳ cuối'),
     -- ------------------------------------------------------------ VÁY LIỀN (DRESS)
-    ( 46, 'HCM-VL-000046',  'Váy liền thân H&M cổ vuông',              'Váy liền', 'H&M',              'S',  340000, 340000, 15,  4, NULL, 'ON_SALE', 'VY1', NULL,  'Như mới, còn nguyên tem'),
-    ( 47, 'HCM-VL-000047',  'Váy liền Mango xanh pastel',              'Váy liền', 'Mango',            'M',  390000, 390000, 11, 20, NULL, 'ON_SALE', 'VY2', 'VY3',  'Còn 90%, không vết loang'),
-    ( 48, 'HN-VL-000048',   'Váy liền Elise tay ngắn đỏ',              'Váy liền', 'Elise',            'M',  410000, 410000, 19, 11, NULL, 'ON_SALE', 'VY4', NULL,  'Còn 90%, màu còn đậm'),
+    ( 46, 'HCM-VL-000046',  'Váy liền thân H&M cổ vuông',              'Váy liền', 'H&M',              'S',  340000, 340000, 15,  4, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/hs9qzxodxuitbzfiwb72.jpg', NULL,  'Như mới, còn nguyên tem'),
+    ( 47, 'HCM-VL-000047',  'Váy liền Mango xanh pastel',              'Váy liền', 'Mango',            'M',  390000, 390000, 11, 20, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/bpjm1ure4snen422gkmb.jpg', NULL,  'Còn 90%, không vết loang'),
+    ( 48, 'HN-VL-000048',   'Váy liền Elise tay ngắn đỏ',              'Váy liền', 'Elise',            'M',  410000, 410000, 19, 11, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/h1zxyl8jk2zz38btpumo.jpg', NULL,  'Còn 90%, màu còn đậm'),
     -- ----------------------------------------------------------- JUMPSUIT (DRESS)
-    ( 49, 'HCM-J-000049',   'Jumpsuit Zara ống rộng đen',              'Jumpsuit', 'Zara',             'M',  490000, 490000, 15,  8, NULL, 'ON_SALE', 'JP1', NULL,  'Như mới, vải đứng dáng'),
+    ( 49, 'HCM-J-000049',   'Jumpsuit Zara ống rộng đen',              'Jumpsuit', 'Zara',             'M',  490000, 490000, 15,  8, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/snhrw9iqqpj81wtypv5x.jpg', NULL,  'Như mới, vải đứng dáng'),
     -- ------------------------------------------------------------- ÁO DÀI (DRESS)
-    ( 50, 'HN-AD-000050',   'Áo dài truyền thống Elise lụa',           'Áo dài',   'Elise',            'M',  850000, 850000, 14, 18, NULL, 'ON_SALE', 'AD1', NULL,  'Như mới, lụa chưa phai, mặc 1 dịp Tết'),
+    ( 50, 'HN-AD-000050',   'Áo dài truyền thống Elise lụa',           'Áo dài',   'Elise',            'M',  850000, 850000, 14, 18, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/g3x8sjxf1uspw3fihxx3.jpg', NULL,  'Như mới, lụa chưa phai, mặc 1 dịp Tết'),
 
     -- ======================= 5 MÓN ĐÃ BÁN (đi với 5 đơn COMPLETED ở bước 9) =======
     -- Kỳ ép = kỳ TẠI THỜI ĐIỂM BÁN, vì món đã bán thì job không tăng kỳ nữa.
-    ( 51, 'HCM-AK-000051',  'Áo khoác dạ Uniqlo nữ cổ lọ',             'Áo khoác', 'Uniqlo',           'M',  520000, 520000, 11, 60,    1, 'SOLD',    'KH7', NULL,  'Còn 90%, dạ không bị xù'),
-    ( 52, 'HCM-AT-000052',  'Áo thun Zara basic trắng',                'Áo thun',  'Zara',             'M',  290000, 290000, 11, 70,    2, 'SOLD',    'TH8', NULL,  'Còn 90%, cổ chưa giãn'),
-    ( 53, 'HCM-ASM-000053', 'Áo sơ mi Zara lụa trắng',                 'Áo sơ mi', 'Zara',             'M',  450000, 450000, 13, 25,    1, 'SOLD',    'SM6', NULL,  'Như mới, không lỗi'),
-    ( 54, 'HN-QJ-000054',   'Quần jeans Uniqlo nữ ống đứng',           'Quần jeans','Uniqlo',          '29', 320000, 320000, 14, 50, NULL, 'SOLD',    'JE8', NULL,  'Còn 90%, co giãn tốt'),
-    ( 55, 'HCM-D-000055',   'Đầm Elise hoa nhí tay ngắn',              'Đầm',      'Elise',            'S',  380000, 380000, 15,  9, NULL, 'SOLD',    'DA6', NULL,  'Như mới, mặc 1 lần'),
+    ( 51, 'HCM-AK-000051',  'Áo khoác dạ Uniqlo nữ cổ lọ',             'Áo khoác', 'Uniqlo',           'M',  520000, 520000, 11, 60,    1, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/b9gv5rulvq0wlftta9yu.jpg', NULL,  'Còn 90%, dạ không bị xù'),
+    ( 52, 'HCM-AT-000052',  'Áo thun Zara basic trắng',                'Áo thun',  'Zara',             'M',  290000, 290000, 11, 70,    2, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/om0dbojlsp8oewrp0yq2.jpg', NULL,  'Còn 90%, cổ chưa giãn'),
+    ( 53, 'HCM-ASM-000053', 'Áo sơ mi Zara lụa trắng',                 'Áo sơ mi', 'Zara',             'M',  450000, 450000, 13, 25,    1, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/dyg7efrdqqwxahwifkkn.jpg', NULL,  'Như mới, không lỗi'),
+    ( 54, 'HN-QJ-000054',   'Quần jeans Uniqlo nữ ống đứng',           'Quần jeans','Uniqlo',          '29', 320000, 320000, 14, 50, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/llkvnyzoamc21tqcrovu.jpg', NULL,  'Còn 90%, co giãn tốt'),
+    ( 55, 'HCM-D-000055',   'Đầm Elise hoa nhí tay ngắn',              'Đầm',      'Elise',            'S',  380000, 380000, 15,  9, NULL, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/yholwuwmczjjsalu66yy.jpg', NULL,  'Như mới, mặc 1 lần'),
 
     -- ===================== TRẢ HÀNG (F-132/F-136/F-036, bước 9) ===================
-    ( 56, 'HCM-QT-000056',  'Quần tây Owen xám ống đứng',              'Quần tây', 'Owen',             '31', 310000, 310000, 16, 20,    1, 'RETURNED','TY4', NULL,  'Còn 90%, chưa sửa gấu'),
-    ( 57, 'HN-CV-000057',   'Chân váy IVY moda dáng dài',              'Chân váy', 'IVY moda',         'M',  260000, 260000, 17, 16,    1, 'PLATFORM_OWNED','CV5', NULL, 'Còn 85%, đã tuột chỉ ở lưng sau khi trả về'),
-    ( 68, 'HCM-AT-000068',  'Áo thun Nike cổ tròn bạc màu',            'Áo thun',  'Nike',             'L',   90000,  90000, 19, 45,    1, 'DESTROYED','TH9', NULL, 'Hàng đã trả về, vải mục ở vai, không thể bán lại'),
+    ( 56, 'HCM-QT-000056',  'Quần tây Owen xám ống đứng',              'Quần tây', 'Owen',             '31', 310000, 310000, 16, 20,    1, 'RETURNED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/zo5slvdqmydvlqzvlkdf.jpg', NULL,  'Còn 90%, chưa sửa gấu'),
+    ( 57, 'HN-CV-000057',   'Chân váy IVY moda dáng dài',              'Chân váy', 'IVY moda',         'M',  260000, 260000, 17, 16,    1, 'PLATFORM_OWNED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/nkfkpwwmmjjbacsxzffu.jpg', NULL, 'Còn 85%, đã tuột chỉ ở lưng sau khi trả về'),
+    ( 68, 'HCM-AT-000068',  'Áo thun Nike cổ tròn bạc màu',            'Áo thun',  'Nike',             'L',   90000,  90000, 19, 45,    1, 'DESTROYED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/uuwnvh1iedx8oql8mgmy.jpg', NULL, 'Hàng đã trả về, vải mục ở vai, không thể bán lại'),
 
     -- ===================== ĐANG NẰM TRONG ĐƠN CHƯA XONG (RESERVED) ================
-    ( 58, 'HCM-AB-000058',  'Áo blazer Mango đen một khuy',            'Áo blazer','Mango',            'M',  560000, 560000, 13,  4, NULL, 'RESERVED','BZ3', NULL,  'Như mới, chưa cắt chỉ vai'),
-    ( 59, 'HN-VL-000059',   'Váy liền Elise xanh cổ tim',              'Váy liền', 'Elise',            'S',  370000, 370000, 19,  6, NULL, 'RESERVED','VY5', NULL,  'Như mới, còn nguyên tem'),
-    ( 60, 'HN-AL-000060',   'Áo len Canifa cổ tim nâu',                'Áo len',   'Canifa',           'M',  240000, 240000, 14,  7, NULL, 'RESERVED','LE3', NULL,  'Còn 90%, không xù'),
-    ( 61, 'HCM-AT-000061',  'Áo thun Uniqlo nữ cổ tim',                'Áo thun',  'Uniqlo',           'S',  120000, 120000, 19,  5, NULL, 'RESERVED','TH10', NULL,  'Còn 90%, mặc vài lần'),
-    ( 71, 'HN-AP-000071',   'Áo polo Owen trắng viền xanh',            'Áo polo',  'Owen',             'M',  200000, 200000, 14,  4, NULL, 'RESERVED','PL4', NULL,  'Như mới, chưa sử dụng'),
+    ( 58, 'HCM-AB-000058',  'Áo blazer Mango đen một khuy',            'Áo blazer','Mango',            'M',  560000, 560000, 13,  4, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/gzkkgbc0yp2lzqu5skip.jpg', NULL,  'Như mới, chưa cắt chỉ vai'),
+    ( 59, 'HN-VL-000059',   'Váy liền Elise xanh cổ tim',              'Váy liền', 'Elise',            'S',  370000, 370000, 19,  6, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399696/yv0g77tknzhmuyo0wkzj.jpg', NULL,  'Như mới, còn nguyên tem'),
+    ( 60, 'HN-AL-000060',   'Áo len Canifa cổ tim nâu',                'Áo len',   'Canifa',           'M',  240000, 240000, 14,  7, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/xog6gylr7xxopsotb9er.jpg', NULL,  'Còn 90%, không xù'),
+    ( 61, 'HCM-AT-000061',  'Áo thun Uniqlo nữ cổ tim',                'Áo thun',  'Uniqlo',           'S',  120000, 120000, 19,  5, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/xflcgk5hdlzbgaoxfj46.jpg', NULL,  'Còn 90%, mặc vài lần'),
+    ( 71, 'HN-AP-000071',   'Áo polo Owen trắng viền xanh',            'Áo polo',  'Owen',             'M',  200000, 200000, 14,  4, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/pkcjmc3ymmzmfznn6u70.jpg', NULL,  'Như mới, chưa sử dụng'),
 
     -- ===================== ĐƠN BỊ HUỶ -> HÀNG ĐÃ ĐƯỢC NHẢ VỀ BÁN LẠI ==============
-    ( 62, 'HCM-AK-000062',  'Áo khoác gió Nike xanh đen',              'Áo khoác', 'Nike',             'L',  420000, 420000, 13,  6, NULL, 'ON_SALE','KH8', NULL,   'Như mới, mặc 1 lần'),
+    ( 62, 'HCM-AK-000062',  'Áo khoác gió Nike xanh đen',              'Áo khoác', 'Nike',             'L',  420000, 420000, 13,  6, NULL, 'ON_SALE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399701/l9ahj2czbc5ucwb4nujy.jpg', NULL,   'Như mới, mặc 1 lần'),
 
     -- ======== HẾT 90 NGÀY: GỠ KHỎI SÀN, CHỜ MEMBER CHỌN CÁCH XỬ LÝ (F-029) ========
-    ( 63, 'HCM-QK-000063',  'Quần kaki Uniqlo xanh than',              'Quần kaki','Uniqlo',           '32', 230000, 230000, 16, 95, NULL, 'WAREHOUSE','KA3', NULL, 'Còn 85%, hết kỳ chưa bán được'),
-    ( 64, 'HN-D-000064',    'Đầm Zara dự tiệc vai ngang',              'Đầm',      'Zara',             'M',  480000, 480000, 17, 98, NULL, 'WAREHOUSE','DA7', NULL, 'Còn 90%, hết kỳ, Member xin ký gửi lại'),
-    ( 65, 'HCM-ASM-000065', 'Áo sơ mi Owen trắng dài tay',             'Áo sơ mi', 'Owen',             'L',  240000, 240000, 16,100, NULL, 'WITHDRAWN','SM7', NULL,  'Còn 85%, Member chọn lấy về'),
-    ( 66, 'HN-AT-000066',   'Áo thun Routine xanh cổ tròn',            'Áo thun',  'Routine',          'M',  150000, 150000, 19,135, NULL, 'UNCLAIMED','TH11', NULL,  'Còn 80%, Member không phản hồi'),
-    ( 67, 'HCM-QS-000067',  'Quần short Puma đen',                     'Quần short','Puma',            'M',  140000, 140000, 16,105, NULL, 'DONATED',  'SH3', NULL,  'Còn 85%, Member tặng lại cho từ thiện'),
+    ( 63, 'HCM-QK-000063',  'Quần kaki Uniqlo xanh than',              'Quần kaki','Uniqlo',           '32', 230000, 230000, 16, 95, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/wm79dvqag8jolckv5szv.jpg', NULL, 'Còn 85%, hết kỳ chưa bán được'),
+    ( 64, 'HN-D-000064',    'Đầm Zara dự tiệc vai ngang',              'Đầm',      'Zara',             'M',  480000, 480000, 17, 98, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/lyled9ecx7m9ojpfblc5.jpg', NULL, 'Còn 90%, hết kỳ, Member xin ký gửi lại'),
+    ( 65, 'HCM-ASM-000065', 'Áo sơ mi Owen trắng dài tay',             'Áo sơ mi', 'Owen',             'L',  240000, 240000, 16,100, NULL, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/ob3oy5uovz3oju82yakd.jpg', NULL,  'Còn 85%, Member chọn lấy về'),
+    ( 66, 'HN-AT-000066',   'Áo thun Routine xanh cổ tròn',            'Áo thun',  'Routine',          'M',  150000, 150000, 19,135, NULL, 'UNCLAIMED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/w1iwzic9ehyslwsefinp.jpg', NULL,  'Còn 80%, Member không phản hồi'),
+    ( 67, 'HCM-QS-000067',  'Quần short Puma đen',                     'Quần short','Puma',            'M',  140000, 140000, 16,105, NULL, 'DONATED',  'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/hw4ghcq6uiqj2ylbf4sd.jpg', NULL,  'Còn 85%, Member tặng lại cho từ thiện'),
 
     -- ===================== ĐANG CÓ YÊU CẦU RÚT HÀNG (F-032) =======================
     -- Sản phẩm sang WITHDRAWN NGAY khi Member gửi yêu cầu rút, không chờ tới lúc bàn giao.
-    ( 72, 'HCM-AK2-000072', 'Áo kiểu Elise hoa xanh tay lỡ',           'Áo kiểu',  'Elise',            'M',  310000, 310000, 16, 25, NULL, 'WITHDRAWN','KI3', NULL,  'Như mới, Member xin rút về để tặng'),
-    ( 73, 'HN-QT-000073',   'Quần tây Biluxury đen ống suông',         'Quần tây', 'Biluxury',         '31', 270000, 270000, 19, 40, NULL, 'WITHDRAWN','TY5', NULL,  'Còn 90%, Member cần dùng lại'),
+    ( 72, 'HCM-AK2-000072', 'Áo kiểu Elise hoa xanh tay lỡ',           'Áo kiểu',  'Elise',            'M',  310000, 310000, 16, 25, NULL, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/hgnfho5jhby6kq2e7tpi.jpg', NULL,  'Như mới, Member xin rút về để tặng'),
+    ( 73, 'HN-QT-000073',   'Quần tây Biluxury đen ống suông',         'Quần tây', 'Biluxury',         '31', 270000, 270000, 19, 40, NULL, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/ejergxitkz6xre0hul7l.jpg', NULL,  'Còn 90%, Member cần dùng lại'),
 
     -- =========== 2 MÓN DÙNG ẢNH NỘI BỘ -> DEMO THỬ ĐỒ AI (TOP + BOTTOM) ===========
     -- Thử đồ AI đọc ảnh bằng FileStorageService.loadByUrl và chỉ nhận URL do chính
-    -- storage sinh ra, nên ảnh CDN của 71 món trên KHÔNG thử đồ được - chỉ 2 món này.
-    ( 69, 'HCM-ASM-000069', 'Áo sơ mi Uniqlo Oxford xanh tay ngắn',    'Áo sơ mi', 'Uniqlo',           'L',  200000, 200000, 13,  2, NULL, 'ON_SALE','LT', NULL,   'Như mới, không lỗi'),
-    ( 70, 'HCM-QT-000070',  'Quần tây Owen đen ống đứng',              'Quần tây', 'Owen',             '32', 250000, 250000, 13,  2, NULL, 'ON_SALE','LB', NULL,   'Như mới, còn nguyên form'),
+    -- storage sinh ra, nên ảnh Cloudinary ngoài của các món khác KHÔNG thử đồ được - chỉ 2 món này.
+    ( 69, 'HCM-ASM-000069', 'Áo sơ mi Uniqlo Oxford xanh tay ngắn',    'Áo sơ mi', 'Uniqlo',           'L',  200000, 200000, 13,  2, NULL, 'ON_SALE','/files/seed/tryon/top.png', NULL,   'Như mới, không lỗi'),
+    ( 70, 'HCM-QT-000070',  'Quần tây Owen đen ống đứng',              'Quần tây', 'Owen',             '32', 250000, 250000, 13,  2, NULL, 'ON_SALE','/files/seed/tryon/bottom.png', NULL,   'Như mới, còn nguyên form'),
 
     -- ============ member1 (seller=11): PHỦ ĐỦ CÁC MỐC THỜI GIAN CỦA HỆ THỐNG =======
     -- Chuỗi 83-99 chỉ thêm vào, không đụng tới dữ liệu member1 đã có ở trên.
@@ -833,36 +704,39 @@ FOR r IN
     -- thành sản phẩm) đã dùng hết số 74-80 - vòng lặp này tự sinh form_no = 'KG-' + ord
     -- cho MỌI sản phẩm nên dùng lại 74-82 sẽ đụng unique constraint consignment_forms.form_no.
     -- 83-84: kỳ ký gửi đang chạy (Điều 8) - kỳ 2 và kỳ 3, vẫn ON_SALE bình thường.
-    ( 83, 'HCM-QK-000083',  'Quần kaki Coolmate xanh rêu đậm',         'Quần kaki','Coolmate',         'L',  220000, 220000, 11, 45, NULL, 'ON_SALE', 'KA4', NULL,  'Còn 90%, đang ở kỳ 2'),
-    ( 84, 'HN-AL-000084',   'Áo len Canifa cổ lọ nâu',                 'Áo len',   'Canifa',            'M',  260000, 230000, 11, 75, NULL, 'ON_SALE', 'LE4', NULL,  'Còn 80%, đã giảm giá, đang kỳ cuối'),
+    ( 83, 'HCM-QK-000083',  'Quần kaki Coolmate xanh rêu đậm',         'Quần kaki','Coolmate',         'L',  220000, 220000, 11, 45, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/tfkbuxexttq79fx2oayn.jpg', NULL,  'Còn 90%, đang ở kỳ 2'),
+    ( 84, 'HN-AL-000084',   'Áo len Canifa cổ lọ nâu',                 'Áo len',   'Canifa',            'M',  260000, 230000, 11, 75, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399702/na4ihgdmcm10hntwbx3m.jpg', NULL,  'Còn 80%, đã giảm giá, đang kỳ cuối'),
 
     -- 85-86: rút hàng ký gửi (F-032) - miễn phí trong 7 ngày đầu kỳ (85) và có phí ngoài
     -- cửa sổ đó (86, xem item_withdrawal_requests bước 12.1 cho 2 món này).
-    ( 85, 'HCM-AT-000085',  'Áo thun Routine cổ tròn xanh rêu',        'Áo thun',  'Routine',          'M',  140000, 140000, 11,  3,    1, 'WITHDRAWN','TH12', NULL,  'Còn 90%, xin rút trong 7 ngày đầu kỳ nên miễn phí'),
-    ( 86, 'HN-QT-000086',   'Quần tây Biluxury xanh đen',              'Quần tây', 'Biluxury',         '32', 260000, 260000, 11, 10,    1, 'ON_SALE', 'TY6', NULL,  'Còn 90%, vừa được đăng bán lại sau khi huỷ yêu cầu rút'),
+    ( 85, 'HCM-AT-000085',  'Áo thun Routine cổ tròn xanh rêu',        'Áo thun',  'Routine',          'M',  140000, 140000, 11,  3,    1, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/kvlk0vfudsezuejtnmm1.jpg', NULL,  'Còn 90%, xin rút trong 7 ngày đầu kỳ nên miễn phí'),
+    ( 86, 'HN-QT-000086',   'Quần tây Biluxury xanh đen',              'Quần tây', 'Biluxury',         '32', 260000, 260000, 11, 10,    1, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399698/lds50nrm4qsjotkq8lsi.jpg', NULL,  'Còn 90%, vừa được đăng bán lại sau khi huỷ yêu cầu rút'),
 
-    -- 87,88,89,90,100: hết kỳ ký gửi (Điều 8.1/8.3, F-029) - 4 trạng thái của EndOfTermDecision
+    -- 87,88,89,90,100,101: hết kỳ ký gửi (Điều 8.1/8.3, F-029) - 4 trạng thái của EndOfTermDecision
+    -- (87, 100, 101 cùng đang "chờ chọn" -> member1 có 3 món demo bấm Lấy về / Ký gửi lại)
     -- (không demo thêm "quá hạn không chọn gì -> tự UNCLAIMED": xem lý do ở bước 12.3).
-    ( 87, 'HCM-QS-000087',  'Quần short Nike đen',                     'Quần short','Nike',            'M',  150000, 150000, 11, 92, NULL, 'WAREHOUSE','SH4', NULL, 'Còn 85%, hết kỳ, còn hạn chọn phương án'),
-    ( 88, 'HN-D-000088',    'Đầm Mango công sở xám',                   'Đầm',      'Mango',            'M',  420000, 420000, 11,100, NULL, 'WITHDRAWN','DA8', NULL, 'Còn 85%, chọn lấy về, chưa ra kho nhận (còn hạn)'),
-    ( 89, 'HCM-AK-000089',  'Áo khoác Zara dạ đen',                    'Áo khoác', 'Zara',             'L',  480000, 480000, 11,140, NULL, 'UNCLAIMED','KH9', NULL, 'Còn 85%, chọn lấy về nhưng quá hạn 30 ngày không tới nhận'),
-    ( 90, 'HCM-AP-000090',  'Áo polo Routine xanh đen',                'Áo polo',  'Routine',          'M',  210000, 210000, 11, 95, NULL, 'WAREHOUSE','PL5', NULL, 'Còn 90%, xin ký gửi lại, chờ Moderator chốt giá mới'),
-    (100, 'HN-QT-000100',   'Quần tây Owen xám ống suông',             'Quần tây', 'Owen',             '31', 270000, 270000, 11, 91, NULL, 'WAREHOUSE','TY7', NULL, 'Còn 85%, vừa hết kỳ ký gửi, còn hạn 30 ngày chọn phương án'),
+    ( 87, 'HCM-QS-000087',  'Quần short Nike đen',                     'Quần short','Nike',            'M',  150000, 150000, 11, 92, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399694/jan8ssnnlptyv0uahsae.jpg', NULL, 'Còn 85%, hết kỳ, còn hạn chọn phương án'),
+    ( 88, 'HN-D-000088',    'Đầm Mango công sở xám',                   'Đầm',      'Mango',            'M',  420000, 420000, 11,100, NULL, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/nqsxegmv7hnfuno5nxfq.jpg', NULL, 'Còn 85%, chọn lấy về, chưa ra kho nhận (còn hạn)'),
+    ( 89, 'HCM-AK-000089',  'Áo khoác Zara dạ đen',                    'Áo khoác', 'Zara',             'L',  480000, 480000, 11,140, NULL, 'UNCLAIMED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/b0culan1es4ae6tbrrq8.jpg', NULL, 'Còn 85%, chọn lấy về nhưng quá hạn 30 ngày không tới nhận'),
+    ( 90, 'HCM-AP-000090',  'Áo polo Routine xanh đen',                'Áo polo',  'Routine',          'M',  210000, 210000, 11, 95, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/rmin84yeljzehm6j2ebo.jpg', NULL, 'Còn 90%, xin ký gửi lại, chờ Moderator chốt giá mới'),
+    (100, 'HN-QT-000100',   'Quần tây Owen xám ống suông',             'Quần tây', 'Owen',             '31', 270000, 270000, 11, 91, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/tivv8hkbno75hixkwqra.jpg', NULL, 'Còn 85%, vừa hết kỳ ký gửi, còn hạn 30 ngày chọn phương án'),
+    -- #101: bản "chờ chọn" thứ ba của member1 (cùng #87, #100) - kho HCM, hết 90 ngày 3 ngày trước.
+    (101, 'HCM-AK-000101',  'Áo khoác gió nữ 3 lớp chống nước',        'Áo khoác', 'Khác',             'M',  380000, 380000, 11, 93, NULL, 'WAREHOUSE','https://fakestoreapi.com/img/71li-ujtlUL._AC_UX679_t.png', NULL, 'Còn 85%, hết kỳ chưa bán được, còn hạn 30 ngày chọn phương án'),
 
     -- 91-93: hàng xuống cấp phát hiện lúc kiểm kho (F-036, không qua yêu cầu trả hàng) -
     -- 3 trạng thái của DegradedItemCase.
-    ( 91, 'HN-QK-000091',   'Quần kaki Uniqlo nâu',                    'Quần kaki','Uniqlo',           '31', 240000, 240000, 11, 15, NULL, 'WAREHOUSE','KA5', NULL, 'Còn 85%, phát hiện ẩm mốc nhẹ lúc kiểm kho định kỳ'),
-    ( 92, 'HCM-CV-000092',  'Chân váy Zara kẻ caro',                   'Chân váy', 'Zara',             'M',  250000, 250000, 11, 50, NULL, 'UNCLAIMED','CV6', NULL, 'Còn 85%, hàng xuống cấp, quá hạn không chọn phương án'),
-    ( 93, 'HN-VL-000093',   'Váy liền H&M caro đỏ',                    'Váy liền', 'H&M',              'S',  360000, 360000, 11, 12, NULL, 'WITHDRAWN','VY6', NULL, 'Còn 85%, hàng xuống cấp, đã nhận đền bù một phần và lấy lại hàng'),
+    ( 91, 'HN-QK-000091',   'Quần kaki Uniqlo nâu',                    'Quần kaki','Uniqlo',           '31', 240000, 240000, 11, 15, NULL, 'WAREHOUSE','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/sio9ammeqvis9cd3h2mm.jpg', NULL, 'Còn 85%, phát hiện ẩm mốc nhẹ lúc kiểm kho định kỳ'),
+    ( 92, 'HCM-CV-000092',  'Chân váy Zara kẻ caro',                   'Chân váy', 'Zara',             'M',  250000, 250000, 11, 50, NULL, 'UNCLAIMED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/mgovrpfu3okusyo0y5yq.jpg', NULL, 'Còn 85%, hàng xuống cấp, quá hạn không chọn phương án'),
+    ( 93, 'HN-VL-000093',   'Váy liền H&M caro đỏ',                    'Váy liền', 'H&M',              'S',  360000, 360000, 11, 12, NULL, 'WITHDRAWN','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399692/lkyyhs2he21uyu7sr4rl.jpg', NULL, 'Còn 85%, hàng xuống cấp, đã nhận đền bù một phần và lấy lại hàng'),
 
     -- 94-99: member1 là NGƯỜI MUA (không phải người ký gửi) - phủ các mốc hạn thanh toán/
     -- tự hoàn thành/trả hàng của đơn hàng (xem orders bước 10 cho 6 đơn OD-2026-000015..020).
-    ( 94, 'HCM-ASM-000094', 'Áo sơ mi Zara kẻ nhỏ xanh',               'Áo sơ mi', 'Zara',             'M',  270000, 270000, 13,  6, NULL, 'RESERVED','SM8', NULL,  'Còn 90%, đang nằm trong đơn chờ thanh toán'),
-    ( 95, 'HCM-QJ-000095',  'Quần jeans H&M xanh đậm nam',             'Quần jeans','H&M',             '31', 310000, 310000, 14,  9, NULL, 'ON_SALE', 'JE9', NULL,  'Còn 90%, vừa được nhả lại sàn sau khi đơn mua bị tự huỷ'),
-    ( 96, 'HCM-AK-000096',  'Áo khoác Uniqlo gió xanh rêu',            'Áo khoác', 'Uniqlo',           'L',  290000, 290000, 15, 18, NULL, 'RESERVED','KH10', NULL,  'Còn 90%, đơn đã giao, còn hạn gửi yêu cầu trả hàng'),
-    ( 97, 'HN-AL-000097',   'Áo len H&M cổ tròn xám',                  'Áo len',   'H&M',              'M',  330000, 330000, 16, 22, NULL, 'RESERVED','LE5', NULL,  'Còn 90%, yêu cầu trả hàng bị huỷ do quá hạn gửi hàng cho GHN'),
-    ( 98, 'HCM-QS-000098',  'Quần short Puma xanh navy',               'Quần short','Puma',            'L',  260000, 260000, 17, 28,    1, 'SOLD',    'SH5', NULL,  'Còn 85%, hàng trả về bị kết luận không hợp lệ, còn hạn tới kho nhận lại'),
-    ( 99, 'HN-AK2-000099',  'Áo kiểu Elise tay lỡ xanh',               'Áo kiểu',  'Elise',            'M',  300000, 300000, 18, 33,    2, 'SOLD',    'KI4', NULL,  'Còn 85%, hàng trả về bị kết luận không hợp lệ, đã quá hạn tới kho nhận lại')
+    ( 94, 'HCM-ASM-000094', 'Áo sơ mi Zara kẻ nhỏ xanh',               'Áo sơ mi', 'Zara',             'M',  270000, 270000, 13,  6, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/wmqn3yd4kc8m0l0cvznd.jpg', NULL,  'Còn 90%, đang nằm trong đơn chờ thanh toán'),
+    ( 95, 'HCM-QJ-000095',  'Quần jeans H&M xanh đậm nam',             'Quần jeans','H&M',             '31', 310000, 310000, 14,  9, NULL, 'ON_SALE', 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399699/jhth52nrb2rxyg0zsklh.jpg', NULL,  'Còn 90%, vừa được nhả lại sàn sau khi đơn mua bị tự huỷ'),
+    ( 96, 'HCM-AK-000096',  'Áo khoác Uniqlo gió xanh rêu',            'Áo khoác', 'Uniqlo',           'L',  290000, 290000, 15, 18, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/glkhhpsqwwtqxumofkyk.jpg', NULL,  'Còn 90%, đơn đã giao, còn hạn gửi yêu cầu trả hàng'),
+    ( 97, 'HN-AL-000097',   'Áo len H&M cổ tròn xám',                  'Áo len',   'H&M',              'M',  330000, 330000, 16, 22, NULL, 'RESERVED','https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399695/jsyy0pxohqjrulg9rb85.jpg', NULL,  'Còn 90%, yêu cầu trả hàng bị huỷ do quá hạn gửi hàng cho GHN'),
+    ( 98, 'HCM-QS-000098',  'Quần short Puma xanh navy',               'Quần short','Puma',            'L',  260000, 260000, 17, 28,    1, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/p7qxbvtqic5nvvz0hahd.jpg', NULL,  'Còn 85%, hàng trả về bị kết luận không hợp lệ, còn hạn tới kho nhận lại'),
+    ( 99, 'HN-AK2-000099',  'Áo kiểu Elise tay lỡ xanh',               'Áo kiểu',  'Elise',            'M',  300000, 300000, 18, 33,    2, 'SOLD',    'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796399693/wbgrr2zsu92kalsu0ruc.jpg', NULL,  'Còn 85%, hàng trả về bị kết luận không hợp lệ, đã quá hạn tới kho nhận lại')
     ) AS t(ord, sku, name, cat, brand, size, agreed, price, seller, days_ago, term_force,
            status, photo, photo2, cond)
     ORDER BY ord
@@ -941,10 +815,10 @@ LOOP
             NULL, 0, v_consigned, v_now);
 
     INSERT INTO product_photos (id, product_id, image_url, is_background_removed, display_order)
-    VALUES (gen_random_uuid(), r.sku, v_photos->>r.photo, false, 0);
+    VALUES (gen_random_uuid(), r.sku, r.photo, false, 0);
     IF r.photo2 IS NOT NULL THEN
         INSERT INTO product_photos (id, product_id, image_url, is_background_removed, display_order)
-        VALUES (gen_random_uuid(), r.sku, v_photos->>r.photo2, false, 1);
+        VALUES (gen_random_uuid(), r.sku, r.photo2, false, 1);
     END IF;
 
     -- Member tự giảm giá món của mình (F-027, tối đa 1 lần/ngày, không dưới giá sàn).
@@ -1183,6 +1057,12 @@ INSERT INTO member_vouchers (id, code, member_id, voucher_template_id, source_su
 --   OD-2026-000012  PACKING          VÍ      - kho đang đóng gói
 --   OD-2026-000013  PENDING_PAYMENT  -       - chờ thanh toán (demo VNPay/ví)
 --   OD-2026-000014  RETURNED         VNPay   - trả hàng hợp lệ, Moderator quyết định TIÊU HUỶ
+--   OD-2026-000021..024  COMPLETED   VNPay   - member2 mua 4 món kho HCM, đã bấm "Đã nhận hàng"
+--                                              nhưng CHƯA payout, còn hạn trả hàng -> vừa ĐÁNH GIÁ
+--                                              (cần COMPLETED) vừa TRẢ HÀNG được (cần còn
+--                                              return_deadline). Mốc thời gian tính theo now()
+--                                              lúc chạy seed: giao ~3-6 giờ trước, hạn trả hàng
+--                                              còn ~2 ngày 18 giờ -> chạy lại seed trước buổi demo.
 --
 -- Ghi chú về tiền:
 --   total_amount = subtotal + shipping_fee - discount_amount. Hoàn tiền LUÔN hoàn
@@ -1440,7 +1320,61 @@ INSERT INTO orders (id, order_no, buyer_id, warehouse_id, shipping_address_id,
  now() - interval '20 days', now() - interval '17 days', now() - interval '17 days',
  NULL, NULL, NULL, now() - interval '15 days', now() - interval '15 days',
  NULL, NULL, NULL, NULL,
- now() - interval '29 days', now() - interval '15 days');
+ now() - interval '29 days', now() - interval '15 days'),
+-- 21..24. COMPLETED - member2 MUA từ kho HCM (giao liên tỉnh ra Hà Nội nên ship 35.000đ).
+--     Người mua đã bấm "Đã nhận hàng" (confirmReceipt -> COMPLETED, món -> SOLD) nhưng job
+--     OrderAutoCompleteServiceImpl CHƯA trả tiền người ký gửi vì auto_complete_deadline chưa tới
+--     (payout_at = NULL). Đây là trạng thái DUY NHẤT vừa đánh giá được (rateOrder cần COMPLETED)
+--     vừa trả hàng được (ReturnRequestServiceImpl nhận DELIVERED/COMPLETED còn return_deadline).
+--     return_deadline = delivered_at + 3 ngày (return_request_window_days). Chưa có service_rating.
+('aa000000-0000-4000-8000-000000000021', 'OD-2026-000021',
+ '2a000000-0000-4000-8000-000000000012', '1b000000-0000-4000-8000-000000000001',
+ '90000000-0000-4000-8000-000000000003',
+ 'Trần Thị Bình', '0900000012', '78 Trần Thái Tông, Toà N03',
+ 'Phường Cầu Giấy', NULL, 'Hà Nội', true, NULL, 1,
+ 150000, 35000, 0, 185000, NULL, 'VNPAY', 'COMPLETED', 'GHN00000021',
+ now() - interval '6 hours', now() - interval '3 days' + interval '15 minutes',
+ now() - interval '6 hours', now() - interval '6 hours' + interval '3 days',
+ now() - interval '6 hours' + interval '3 days',
+ NULL, NULL, NULL, now() - interval '5 hours', NULL,
+ NULL, NULL, NULL, NULL,
+ now() - interval '3 days', now() - interval '5 hours'),
+('aa000000-0000-4000-8000-000000000022', 'OD-2026-000022',
+ '2a000000-0000-4000-8000-000000000012', '1b000000-0000-4000-8000-000000000001',
+ '90000000-0000-4000-8000-000000000003',
+ 'Trần Thị Bình', '0900000012', '78 Trần Thái Tông, Toà N03',
+ 'Phường Cầu Giấy', NULL, 'Hà Nội', true, NULL, 1,
+ 190000, 35000, 0, 225000, NULL, 'VNPAY', 'COMPLETED', 'GHN00000022',
+ now() - interval '5 hours', now() - interval '3 days' + interval '30 minutes',
+ now() - interval '5 hours', now() - interval '5 hours' + interval '3 days',
+ now() - interval '5 hours' + interval '3 days',
+ NULL, NULL, NULL, now() - interval '4 hours', NULL,
+ NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '15 minutes', now() - interval '4 hours'),
+('aa000000-0000-4000-8000-000000000023', 'OD-2026-000023',
+ '2a000000-0000-4000-8000-000000000012', '1b000000-0000-4000-8000-000000000001',
+ '90000000-0000-4000-8000-000000000003',
+ 'Trần Thị Bình', '0900000012', '78 Trần Thái Tông, Toà N03',
+ 'Phường Cầu Giấy', NULL, 'Hà Nội', true, NULL, 1,
+ 320000, 35000, 0, 355000, NULL, 'VNPAY', 'COMPLETED', 'GHN00000023',
+ now() - interval '4 hours', now() - interval '3 days' + interval '45 minutes',
+ now() - interval '4 hours', now() - interval '4 hours' + interval '3 days',
+ now() - interval '4 hours' + interval '3 days',
+ NULL, NULL, NULL, now() - interval '3 hours', NULL,
+ NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '30 minutes', now() - interval '3 hours'),
+('aa000000-0000-4000-8000-000000000024', 'OD-2026-000024',
+ '2a000000-0000-4000-8000-000000000012', '1b000000-0000-4000-8000-000000000001',
+ '90000000-0000-4000-8000-000000000003',
+ 'Trần Thị Bình', '0900000012', '78 Trần Thái Tông, Toà N03',
+ 'Phường Cầu Giấy', NULL, 'Hà Nội', true, NULL, 1,
+ 420000, 35000, 0, 455000, NULL, 'VNPAY', 'COMPLETED', 'GHN00000024',
+ now() - interval '3 hours', now() - interval '3 days' + interval '1 hour',
+ now() - interval '3 hours', now() - interval '3 hours' + interval '3 days',
+ now() - interval '3 hours' + interval '3 days',
+ NULL, NULL, NULL, now() - interval '2 hours', NULL,
+ NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '45 minutes', now() - interval '2 hours');
 
 -- Ảnh người mua gửi kèm khi đánh giá đơn OD-2026-000003
 INSERT INTO order_rating_image_urls (order_id, position, image_url) VALUES
@@ -1473,7 +1407,12 @@ INSERT INTO order_items (id, order_id, product_id, price_at_order, commission_ra
 ('ab000000-0000-4000-8000-000000000017', 'aa000000-0000-4000-8000-000000000017', 'HCM-AK-000096',  290000, 0.10, 0, 1, true),
 ('ab000000-0000-4000-8000-000000000018', 'aa000000-0000-4000-8000-000000000018', 'HN-AL-000097',   330000, 0.10, 0, 1, true),
 ('ab000000-0000-4000-8000-000000000019', 'aa000000-0000-4000-8000-000000000019', 'HCM-QS-000098',  260000, 0.10, 0, 1, true),
-('ab000000-0000-4000-8000-000000000020', 'aa000000-0000-4000-8000-000000000020', 'HN-AK2-000099',  300000, 0.15, 0, 2, true);
+('ab000000-0000-4000-8000-000000000020', 'aa000000-0000-4000-8000-000000000020', 'HN-AK2-000099',  300000, 0.15, 0, 2, true),
+-- member2 mua: cả 4 món đều đang ở KỲ 1 lúc đặt hàng (ký gửi 12-27 ngày trước) -> hoa hồng 10%
+('ab000000-0000-4000-8000-000000000021', 'aa000000-0000-4000-8000-000000000021', 'HCM-AT-000001',  150000, 0.10, 0, 1, true),
+('ab000000-0000-4000-8000-000000000022', 'aa000000-0000-4000-8000-000000000022', 'HCM-AP-000010',  190000, 0.10, 0, 1, true),
+('ab000000-0000-4000-8000-000000000023', 'aa000000-0000-4000-8000-000000000023', 'HCM-QJ-000026',  320000, 0.10, 0, 1, true),
+('ab000000-0000-4000-8000-000000000024', 'aa000000-0000-4000-8000-000000000024', 'HCM-D-000043',   420000, 0.10, 0, 1, true);
 
 -- Giao dịch cổng thanh toán. Bảng payments CHỈ dành cho VNPay - đơn trả bằng ví
 -- (OD-2026-000003 và OD-2026-000012) KHÔNG có dòng nào ở đây.
@@ -1544,7 +1483,24 @@ INSERT INTO payments (id, order_id, amount, method, status, paid_at,
 ('ac000000-0000-4000-8000-000000000020', 'aa000000-0000-4000-8000-000000000020', 335000, 'VNPAY', 'SUCCESS',
  now() - interval '29 days' + interval '3 minutes',
  'OD-2026-000020-1761000000020', '14001020',
- to_char(now() - interval '29 days', 'YYYYMMDDHH24MISS'));
+ to_char(now() - interval '29 days', 'YYYYMMDDHH24MISS')),
+-- member2 mua 4 món kho HCM (OD-2026-000021..024)
+('ac000000-0000-4000-8000-000000000021', 'aa000000-0000-4000-8000-000000000021', 185000, 'VNPAY', 'SUCCESS',
+ now() - interval '3 days' + interval '3 minutes',
+ 'OD-2026-000021-1761000000021', '14001021',
+ to_char(now() - interval '3 days', 'YYYYMMDDHH24MISS')),
+('ac000000-0000-4000-8000-000000000022', 'aa000000-0000-4000-8000-000000000022', 225000, 'VNPAY', 'SUCCESS',
+ now() - interval '3 days' + interval '18 minutes',
+ 'OD-2026-000022-1761000000022', '14001022',
+ to_char(now() - interval '3 days' + interval '15 minutes', 'YYYYMMDDHH24MISS')),
+('ac000000-0000-4000-8000-000000000023', 'aa000000-0000-4000-8000-000000000023', 355000, 'VNPAY', 'SUCCESS',
+ now() - interval '3 days' + interval '33 minutes',
+ 'OD-2026-000023-1761000000023', '14001023',
+ to_char(now() - interval '3 days' + interval '30 minutes', 'YYYYMMDDHH24MISS')),
+('ac000000-0000-4000-8000-000000000024', 'aa000000-0000-4000-8000-000000000024', 455000, 'VNPAY', 'SUCCESS',
+ now() - interval '3 days' + interval '48 minutes',
+ 'OD-2026-000024-1761000000024', '14001024',
+ to_char(now() - interval '3 days' + interval '45 minutes', 'YYYYMMDDHH24MISS'));
 
 -- Hành trình vận đơn GHN (webhook POST /webhooks/ghn ghi vào đây).
 -- Sự kiện MỚI NHẤT của OD-2026-000009 là 'delivering' (bình thường) nên
@@ -1565,7 +1521,20 @@ INSERT INTO order_tracking_events (id, order_id, ghn_status, description, locati
  now() - interval '1 day 4 hours', now() - interval '1 day 4 hours'),
 ('ad000000-0000-4000-8000-000000000005', 'aa000000-0000-4000-8000-000000000011', 'delivered',
  'Giao hàng thành công', 'Phường Cửa Nam - Hà Nội',
- now() - interval '1 day', now() - interval '1 day');
+ now() - interval '1 day', now() - interval '1 day'),
+-- member2: 4 đơn OD-2026-000021..024 đã giao thành công (cùng delivered_at của đơn)
+('ad000000-0000-4000-8000-000000000006', 'aa000000-0000-4000-8000-000000000021', 'delivered',
+ 'Giao hàng thành công', 'Phường Cầu Giấy - Hà Nội',
+ now() - interval '6 hours', now() - interval '6 hours'),
+('ad000000-0000-4000-8000-000000000007', 'aa000000-0000-4000-8000-000000000022', 'delivered',
+ 'Giao hàng thành công', 'Phường Cầu Giấy - Hà Nội',
+ now() - interval '5 hours', now() - interval '5 hours'),
+('ad000000-0000-4000-8000-000000000008', 'aa000000-0000-4000-8000-000000000023', 'delivered',
+ 'Giao hàng thành công', 'Phường Cầu Giấy - Hà Nội',
+ now() - interval '4 hours', now() - interval '4 hours'),
+('ad000000-0000-4000-8000-000000000009', 'aa000000-0000-4000-8000-000000000024', 'delivered',
+ 'Giao hàng thành công', 'Phường Cầu Giấy - Hà Nội',
+ now() - interval '3 hours', now() - interval '3 hours');
 
 
 -- =============================================================================
@@ -1920,7 +1889,11 @@ INSERT INTO end_of_term_decisions (id, product_id, decision, new_receipt_id, dec
 -- Chờ Member chọn, còn hạn - thêm một bản nữa khác item #87 (mới hết kỳ 1 ngày trước,
 -- khác kho/danh mục) để không chỉ có đúng 1 ca "chờ chọn" cho member1.
 ('c4000000-0000-4000-8000-000000000011', 'HN-QT-000100', NULL, NULL, NULL,
- now() - interval '1 day' + interval '30 days', NULL, 0);
+ now() - interval '1 day' + interval '30 days', NULL, 0),
+-- Chờ Member chọn, còn hạn - bản thứ ba (#101, kho HCM, hết 90 ngày 3 ngày trước). Hạn
+-- = end_of_term_deadline + 30 ngày, khớp unclaimed_decision_deadline của sản phẩm ở bước 7.
+('c4000000-0000-4000-8000-000000000012', 'HCM-AK-000101', NULL, NULL, NULL,
+ now() - interval '3 days' + interval '30 days', NULL, 0);
 
 
 -- 12.4 DEMO B4/B12: thương lượng đủ trạng thái và gửi lại hàng đủ trạng thái.
@@ -2351,7 +2324,25 @@ INSERT INTO wallet_transactions (id, transaction_no, wallet_type, wallet_id, typ
 ('e0000000-0000-4000-8000-000000000046', NULL, 'PLATFORM', '80000000-0000-4000-8000-000000000001',
  'ORDER_PAYMENT', 115000, NULL, 'SUCCESS', 'Tiền VNPay về cho đơn OD-2026-000014', NULL,
  'aa000000-0000-4000-8000-000000000014', NULL, NULL, NULL, NULL,
- now() - interval '20 days' + interval '3 minutes');
+ now() - interval '20 days' + interval '3 minutes'),
+-- member2 mua 4 món kho HCM: tiền VNPay về quỹ. CHƯA có ORDER_PAYOUT/COMMISSION_REVENUE vì
+-- payout_at còn NULL (job chỉ trả tiền người ký gửi sau khi hết hạn trả hàng).
+('e0000000-0000-4000-8000-000000000063', NULL, 'PLATFORM', '80000000-0000-4000-8000-000000000001',
+ 'ORDER_PAYMENT', 185000, NULL, 'SUCCESS', 'Tiền VNPay về cho đơn OD-2026-000021', NULL,
+ 'aa000000-0000-4000-8000-000000000021', NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '3 minutes'),
+('e0000000-0000-4000-8000-000000000064', NULL, 'PLATFORM', '80000000-0000-4000-8000-000000000001',
+ 'ORDER_PAYMENT', 225000, NULL, 'SUCCESS', 'Tiền VNPay về cho đơn OD-2026-000022', NULL,
+ 'aa000000-0000-4000-8000-000000000022', NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '18 minutes'),
+('e0000000-0000-4000-8000-000000000065', NULL, 'PLATFORM', '80000000-0000-4000-8000-000000000001',
+ 'ORDER_PAYMENT', 355000, NULL, 'SUCCESS', 'Tiền VNPay về cho đơn OD-2026-000023', NULL,
+ 'aa000000-0000-4000-8000-000000000023', NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '33 minutes'),
+('e0000000-0000-4000-8000-000000000066', NULL, 'PLATFORM', '80000000-0000-4000-8000-000000000001',
+ 'ORDER_PAYMENT', 455000, NULL, 'SUCCESS', 'Tiền VNPay về cho đơn OD-2026-000024', NULL,
+ 'aa000000-0000-4000-8000-000000000024', NULL, NULL, NULL, NULL,
+ now() - interval '3 days' + interval '48 minutes');
 
 
 -- =============================================================================
@@ -2529,21 +2520,23 @@ INSERT INTO campaigns (id, organization_id, title, title_normalized, description
  'Áo khoác, Áo len, Áo hoodie / Áo nỉ',
  now() - interval '10 days', now() + interval '20 days', 'OPEN', true,
  'Điểm nhận đồ Ánh Dương - Quận 1', 10.7745000, 106.7030000,
- 'https://cdn.dummyjson.com/product-images/mens-shirts/men-cotton-jacket/1.webp',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402365/eyfcusqx5pxdqwoinxxt.jpg',
  now() - interval '12 days'),
 ('d1000000-0000-4000-8000-000000000002', '2a000000-0000-4000-8000-000000000031',
  'Tủ quần áo 0 đồng - Phường Tân Mỹ', 'tu quan ao 0 dong - phuong tan my',
  'Nhận mọi loại quần áo còn lành lặn để lập tủ quần áo 0 đồng cho người lao động '
  'quanh khu chế xuất. Nhận trực tiếp tại kho ReHome TP.HCM.',
  'Áo thun, Quần jeans, Quần tây', now() - interval '3 days', now() + interval '12 days',
- 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
+ 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000,
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402366/dvhgyn3cvj4kdqrcrd91.webp',
  now() - interval '4 days'),
 ('d1000000-0000-4000-8000-000000000003', '2a000000-0000-4000-8000-000000000031',
  'Tết ấm 2026 - Chia sẻ áo dài', 'tet am 2026 - chia se ao dai',
  'Chiến dịch đã kết thúc: thu gom áo dài, váy, đầm còn mới tặng các cô giáo vùng xa '
  'mặc dịp Tết. Tổng kết nhận được 312 món.',
  'Áo dài, Đầm, Váy liền', now() - interval '60 days', now() - interval '30 days',
- 'CLOSED', true, 'Điểm nhận đồ Ánh Dương - Quận 1', 10.7745000, 106.7030000, NULL,
+ 'CLOSED', true, 'Điểm nhận đồ Ánh Dương - Quận 1', 10.7745000, 106.7030000,
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402317/yedee5vdwzkf6oasxwrj.jpg',
  now() - interval '65 days'),
 -- Hết end_time 6 giờ trước nhưng tổ chức CHƯA tự đóng (F-101) -> vẫn còn OPEN, demo F-102:
 -- CampaignAutoCloseServiceImpl sẽ tự chuyển CLOSED ở lần quét kế tiếp sau khi app chạy lên.
@@ -2551,7 +2544,8 @@ INSERT INTO campaigns (id, organization_id, title, title_normalized, description
  'Giải cứu đồ cũ cuối năm', 'giai cuu do cu cuoi nam',
  'Thu gom quần áo còn mặc được trước Tết, ưu tiên đồ người lớn.',
  'Áo thun, Quần jeans', now() - interval '25 days', now() - interval '6 hours',
- 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000, NULL,
+ 'OPEN', false, 'Điểm ký gửi ReHome TP.HCM', 10.7329000, 106.7240000,
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402317/rqy0py7liftkym0ckjv4.jpg',
  now() - interval '26 days');
 
 -- Kho nhận hàng hộ cho từng chiến dịch (bảng nối nhiều-nhiều)
@@ -2615,13 +2609,15 @@ INSERT INTO community_posts (id, organization_id, campaign_id, content, status, 
  'riêng ngoài nền tảng).',
  'REMOVED', now() - interval '7 days', now() - interval '5 days');
 
+-- Link ảnh bìa chiến dịch, ảnh bài đăng và logo tổ chức lấy từ
+-- scripts/seed_campaign_post_images.sql - đổi ảnh thì sửa CẢ HAI file.
 INSERT INTO community_post_photos (id, post_id, image_url) VALUES
 ('d4100000-0000-4000-8000-000000000001', 'd4000000-0000-4000-8000-000000000001',
- 'https://cdn.dummyjson.com/product-images/mens-shirts/men-cotton-jacket/2.webp'),
-('d4100000-0000-4000-8000-000000000002', 'd4000000-0000-4000-8000-000000000001',
- 'https://cdn.dummyjson.com/product-images/mens-shirts/men-cotton-jacket/3.webp'),
-('d4100000-0000-4000-8000-000000000003', 'd4000000-0000-4000-8000-000000000002',
- 'https://cdn.dummyjson.com/product-images/tops/short-frock/3.webp');
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402317/vugjbmxkxb2scrhorpmk.jpg'),
+('d4100000-0000-4000-8000-000000000002', 'd4000000-0000-4000-8000-000000000002',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402317/y0z2oal6wiff0zp7w7ff.jpg'),
+('d4100000-0000-4000-8000-000000000003', 'd4000000-0000-4000-8000-000000000003',
+ 'https://res.cloudinary.com/dktu0nbjx/image/upload/v1796402509/ou5o8ozhmpotidfenfky.jpg');
 
 -- Bình luận (có 1 bình luận trả lời bình luận khác qua parent_id) và lượt thích
 INSERT INTO post_comments (id, post_id, author_id, parent_id, content, status, created_at) VALUES
@@ -2775,7 +2771,12 @@ INSERT INTO notifications (id, recipient_account_id, type, title, body, target_t
 ('e4000000-0000-4000-8000-000000000012', '2a000000-0000-4000-8000-000000000015',
  'MEMBERSHIP_EVENT', 'Gói thành viên đã hết hạn',
  'Gói Thành viên Bạc của bạn đã hết hạn. Gia hạn để tiếp tục dùng hạn mức thử đồ cao hơn.',
- NULL, NULL, NULL, true, now() - interval '20 days');
+ NULL, NULL, NULL, true, now() - interval '20 days'),
+('e4000000-0000-4000-8000-000000000013', '2a000000-0000-4000-8000-000000000011',
+ 'TERM_EXPIRY', 'Sản phẩm đã hết kỳ ký gửi',
+ 'Sản phẩm HCM-AK-000101 đã hết 90 ngày ký gửi. Vui lòng chọn lấy về hoặc ký gửi lại '
+ 'trong 30 ngày.',
+ 'PRODUCT', 'HCM-AK-000101', NULL, false, now() - interval '3 days');
 
 -- Hội thoại: Member <-> Tổ chức và Member <-> Kho.
 -- counterpart_id không đặt FK vì trỏ tới 2 loại khác nhau: tài khoản tổ chức hoặc kho.
@@ -3017,7 +3018,8 @@ SELECT setval('product_sku_seq',
 --      kỳ ký gửi 2/3 đang chạy; rút hàng miễn phí (trong 7 ngày đầu kỳ) và có phí (ngoài
 --      cửa sổ, đã hết hạn trả phí nên bị huỷ sớm); 4 trạng thái hết kỳ ký gửi (Điều 8,
 --      gồm cả nhánh TAKE_BACK quá hạn 30 ngày không tới lấy -> vô thừa nhận, khác với
---      nhánh chọn lấy về còn trong hạn; riêng nhánh "chờ chọn, còn hạn" có 2 bản #87 và #100);
+--      nhánh chọn lấy về còn trong hạn; riêng nhánh "chờ chọn, còn hạn" có 3 bản #87, #100
+--      và #101 -> demo bấm Lấy về / Ký gửi lại ở màn quyết định cuối kỳ);
 --      3 ca hàng xuống cấp mở trực tiếp lúc kiểm kho (chờ chọn/
 --      quá hạn vô thừa nhận/đã nhận đền bù một phần); phiếu ký gửi còn hạn và đã quá hạn
 --      mang hàng tới kho; đơn mua CHỜ THANH TOÁN còn hạn và đã tự huỷ quá hạn; đơn mua
@@ -3026,8 +3028,11 @@ SELECT setval('product_sku_seq',
 --      huỷ do quá hạn thanh toán; 3 yêu cầu rút tiền trong ngày -> đã chạm giới hạn 3
 --      lần/ngày.
 --  member2@rehome.com    MB000002  Trần Thị Bình      285.000đ  Người mua ở Hà Nội.
---      Gói BẠC đang chạy (VNPay), 2 voucher chưa dùng, 4 đơn, 1 đơn bị trả hàng do
+--      Gói BẠC đang chạy (VNPay), 2 voucher chưa dùng, 8 đơn, 1 đơn bị trả hàng do
 --      hàng xuống cấp (đã được hoàn 285.000đ).
+--      DEMO ĐÁNH GIÁ + TRẢ HÀNG: 4 đơn OD-2026-000021..024 (kho HCM, mỗi đơn 1 món:
+--      HCM-AT-000001, HCM-AP-000010, HCM-QJ-000026, HCM-D-000043) đã COMPLETED nhưng còn
+--      hạn trả hàng ~2 ngày 18 giờ tính từ lúc chạy seed -> chạy lại seed trước buổi demo.
 --  member3@rehome.com    MB000003  Lê Hoàng Cường     105.000đ  Người ký gửi lớn nhất
 --      (11 món ở kho HCM). Gói KIM CƯƠNG gói NĂM (VNPay) -> sản phẩm có nhãn NỔI BẬT.
 --      Đã rút 300.000đ về ngân hàng (RT-00001 thành công).
@@ -3070,11 +3075,11 @@ SELECT setval('product_sku_seq',
 --   18 tài khoản (4 ORGANIZATION)   4 gói VIP         2 mẫu voucher + 6 luật theo hạng
 --   29 tham số hệ thống            6 từ khoá vi phạm
 --   Số liệu nền dưới đây chưa cộng 11 ca B12 cuối file (6 thương lượng + 5 gửi lại).
---   91 sản phẩm nền, trong đó 57 ĐANG BÁN:
---        - 25 áo (tryon_slot = TOP)      áo thun, sơ mi, polo, len, hoodie, khoác,
+--   92 sản phẩm nền, trong đó 53 ĐANG BÁN (4 món #1/#10/#26/#43 đã bán cho member2):
+--        - 23 áo (tryon_slot = TOP)      áo thun, sơ mi, polo, len, hoodie, khoác,
 --                                        blazer, áo kiểu
---        - 20 quần/chân váy (BOTTOM)     jeans, tây, kaki, short, jogger, chân váy
---        - 12 đầm/váy liền/jumpsuit/áo dài (DRESS)
+--        - 19 quần/chân váy (BOTTOM)     jeans, tây, kaki, short, jogger, chân váy
+--        - 11 đầm/váy liền/jumpsuit/áo dài (DRESS)
 --     (slot gắn theo DANH MỤC nên không bao giờ lệch: áo luôn là TOP, quần luôn là
 --      BOTTOM, đầm luôn là DRESS và mặc nguyên bộ)
 --   18 sản phẩm #83-99 và #100 (đánh số từ 83 để không đụng form_no KG-000074..080 ở bước
@@ -3083,20 +3088,20 @@ SELECT setval('product_sku_seq',
 --   hết kỳ ký gửi - #100 là một bản "chờ chọn" thứ hai bên cạnh #87, 3 ca hàng xuống cấp mở
 --   trực tiếp lúc kiểm kho, và member1 ở vai người mua cho 6 đơn hàng #15-20) - xem chi tiết
 --   trong mục MEMBER ở trên và các chú thích tại bước 7/10/11/12 trong file.
---   101 phiếu ký gửi (91 đã thành sản phẩm + 10 phiếu ở các trạng thái còn lại)
---   91 biên nhận ký gửi
---   20 đơn hàng phủ đủ 8 trạng thái; 16 giao dịch cổng (VNPay); 5 sự kiện GHN
+--   102 phiếu ký gửi (92 đã thành sản phẩm + 10 phiếu ở các trạng thái còn lại)
+--   92 biên nhận ký gửi
+--   24 đơn hàng phủ đủ 8 trạng thái; 20 giao dịch cổng (VNPay); 9 sự kiện GHN
 --   8 yêu cầu trả hàng (LOST / VALID+xuống cấp / VALID+tiêu huỷ / chờ duyệt / 2 KHÔNG HỢP
 --   LỆ / APPROVED còn hạn+GHN / APPROVED quá hạn GHN tự huỷ)
---   62 bút toán ví + quỹ; 5 yêu cầu rút tiền; 4 yêu cầu rút hàng
---   10 quyết định cuối kỳ (chờ chọn / ký gửi lại / lấy về / vô thừa nhận / tặng, cộng thêm
---   5 bản của member1 gồm nhánh TAKE_BACK quá hạn lấy hàng -> vô thừa nhận và 1 bản "chờ
---   chọn" thứ hai ở #100)
+--   66 bút toán ví + quỹ; 5 yêu cầu rút tiền; 4 yêu cầu rút hàng
+--   11 quyết định cuối kỳ (chờ chọn / ký gửi lại / lấy về / vô thừa nhận / tặng, cộng thêm
+--   6 bản của member1 gồm nhánh TAKE_BACK quá hạn lấy hàng -> vô thừa nhận và 3 bản "chờ
+--   chọn" #87/#100/#101)
 --   4 ca hàng xuống cấp (1 từ yêu cầu trả hàng + 3 mở trực tiếp lúc kiểm kho của member1)
 --   13 việc trong hàng đợi Moderator phủ 9 loại QueueType
 --   4 chiến dịch (org1, 1 đã hết hạn chờ tự đóng), 3 lô quyên góp, 3 bài viết, 4 bình luận,
 --   4 lượt thích, 3 lượt theo dõi
---   2 báo cáo vi phạm; 12 thông báo; 2 hội thoại + 5 tin nhắn; 5 dòng lịch sử Admin
+--   2 báo cáo vi phạm; 13 thông báo; 2 hội thoại + 5 tin nhắn; 5 dòng lịch sử Admin
 --   3 ảnh thử đồ AI + 3 phiên thử đồ real-time
 --   7 dòng gói thành viên (1 CANCELLED do quá hạn thanh toán); 7 lần thanh toán gói;
 --   11 voucher trong ví (1 sắp hết hạn trong 3 ngày, đã được nhắc)

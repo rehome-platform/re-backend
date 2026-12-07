@@ -1435,6 +1435,48 @@ class ProductServiceImplTest {
         assertNull(res.getDegradedCase().decisionDeadline());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "UNCLAIMED, DEGRADED_NOT_PICKED_UP, DEGRADED_NOT_PICKED_UP",
+            "UNCLAIMED, DEGRADED_NO_DECISION, DEGRADED_NO_DECISION",
+            "UNCLAIMED, END_OF_TERM, END_OF_TERM",
+            "DONATED, END_OF_TERM, END_OF_TERM",
+            "ON_SALE, END_OF_TERM, "})
+    @DisplayName("ProductMapper: unclaimedReason chỉ trả khi UNCLAIMED/DONATED")
+    void mapper_unclaimedReason(ProductStatus status, com.rehome.rehome.entity.enums.UnclaimedReason stored,
+                                com.rehome.rehome.entity.enums.UnclaimedReason expected) {
+        Product p = mappableProduct();
+        p.setStatus(status);
+        p.setUnclaimedReason(stored);
+
+        MyProductResponse res = new ProductMapper().toMyProduct(p, null, null, null, null, null);
+
+        assertEquals(expected, res.getUnclaimedReason());
+    }
+
+    @Test
+    @DisplayName("ProductMapper: quá hạn lấy món hỏng -> UNCLAIMED/DEGRADED_NOT_PICKED_UP kèm degradedCase có paidAmount")
+    void mapper_degradedNotPickedUp_keepsCaseWithPaidAmount() {
+        Product p = mappableProduct();
+        p.setStatus(ProductStatus.UNCLAIMED);
+        p.setUnclaimedReason(com.rehome.rehome.entity.enums.UnclaimedReason.DEGRADED_NOT_PICKED_UP);
+        Instant pickupDeadline = Instant.parse("2026-12-01T00:00:00Z");
+        DegradedItemCase expired = DegradedItemCase.builder().id(UUID.randomUUID())
+                .choice(DegradedItemChoice.PARTIAL_WITH_ITEM_BACK)
+                .paidAmount(new BigDecimal("90000.00"))
+                .decidedAt(Instant.parse("2026-11-24T00:00:00Z"))
+                .pickupDeadline(pickupDeadline)
+                .pickupExpiredAt(Instant.parse("2026-12-01T00:05:00Z"))
+                .build();
+
+        MyProductResponse res = new ProductMapper().toMyProduct(p, null, null, null, null, expired);
+
+        assertEquals(com.rehome.rehome.entity.enums.UnclaimedReason.DEGRADED_NOT_PICKED_UP, res.getUnclaimedReason());
+        assertEquals("PARTIAL_WITH_ITEM_BACK", res.getDegradedCase().decision());
+        assertEquals(0, new BigDecimal("90000").compareTo(res.getDegradedCase().paidAmount()));
+        assertEquals(pickupDeadline, res.getDegradedCase().pickupDeadline());
+    }
+
     // ==================== getInventory (Moderator Dashboard: lọc tồn kho theo kho) ====================
 
     private static final UUID INVENTORY_WAREHOUSE_ID = UUID.randomUUID();

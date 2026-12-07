@@ -49,6 +49,13 @@ public class ProductMapper {
                 .build();
     }
 
+    /** Nguồn vô thừa nhận chỉ có nghĩa khi món đang UNCLAIMED, hoặc đã trao đi từ trạng thái đó (DONATED). */
+    public static com.rehome.rehome.entity.enums.UnclaimedReason unclaimedReason(Product product) {
+        return product.getStatus() == com.rehome.rehome.entity.enums.ProductStatus.UNCLAIMED
+                || product.getStatus() == com.rehome.rehome.entity.enums.ProductStatus.DONATED
+                ? product.getUnclaimedReason() : null;
+    }
+
     private MyProductResponse.MyProductResponseBuilder base(Product p, String photoUrl,
                                                             EndOfTermDecision d, OrderItem oi,
                                                             ItemWithdrawalRequest w,
@@ -59,6 +66,7 @@ public class ProductMapper {
                 .id(p.getId())
                 .productName(p.getName())
                 .status(p.getStatus())
+                .unclaimedReason(unclaimedReason(p))
                 .photoUrl(photoUrl)
                 .brandName(p.getBrand().getName())
                 .size(p.getSize())

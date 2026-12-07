@@ -800,10 +800,8 @@ public class ProductServiceImpl implements ProductService {
                 .build();
     }
 
-    // Nguồn vô thừa nhận chỉ có nghĩa khi món đang UNCLAIMED, hoặc đã trao đi từ trạng thái đó (DONATED)
     private static UnclaimedReason unclaimedReason(Product product) {
-        return product.getStatus() == ProductStatus.UNCLAIMED || product.getStatus() == ProductStatus.DONATED
-                ? product.getUnclaimedReason() : null;
+        return ProductMapper.unclaimedReason(product);
     }
 
     private static UUID unclaimedReturnRequestId(Product product) {

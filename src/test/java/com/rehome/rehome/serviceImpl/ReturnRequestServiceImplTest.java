@@ -818,7 +818,11 @@ class ReturnRequestServiceImplTest {
         assertThatThrownBy(() -> service.applyItemAction(actor, RR_ID, request)).isInstanceOf(ConflictException.class);
         rr.setItemAction(null);
         rr.setDegraded(true);
-        assertThatThrownBy(() -> service.applyItemAction(actor, RR_ID, request)).isInstanceOf(ConflictException.class);
+        when(degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(RR_ID))
+                .thenReturn(Optional.of(DegradedItemCase.builder().id(UUID.randomUUID()).build()));
+        assertThatThrownBy(() -> service.applyItemAction(actor, RR_ID, request)).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("compensation workflow");
+        when(degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(RR_ID)).thenReturn(Optional.empty());
         rr.setDegraded(false);
         rr.setStatus(ReturnRequestStatus.INSPECTING);
         assertThatThrownBy(() -> service.applyItemAction(actor, RR_ID, request)).isInstanceOf(ConflictException.class);
@@ -1750,6 +1754,34 @@ class ReturnRequestServiceImplTest {
                     new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("DEGRADED", evidence, "x")))
                     .isInstanceOf(ConflictException.class);
             verifyNoInteractions(degradedItemCaseService);
+        }
+
+        @Test
+        void relist_staleDegradedFlagWithoutCase_isAllowed() {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            rr.setDegraded(true);
+            when(degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(RR_ID))
+                    .thenReturn(Optional.empty());
+
+            service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("RELIST"));
+
+            assertThat(rr.getItemAction()).isEqualTo(ReturnedItemAction.RELIST);
+            verify(orderService).applyReturnedItemAction(ORDER_ID, ReturnedItemAction.RELIST);
+        }
+
+        @Test
+        void relist_degradedFlagWithLinkedCase_stillBlocked() {
+            ReturnRequest rr = givenReturnRequest(ReturnRequestStatus.VALID);
+            rr.setDegraded(true);
+            when(degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(RR_ID))
+                    .thenReturn(Optional.of(DegradedItemCase.builder().id(UUID.randomUUID()).build()));
+
+            assertThatThrownBy(() -> service.applyItemAction(moderator, RR_ID,
+                    new com.rehome.rehome.dto.request.ApplyReturnItemActionRequest("RELIST")))
+                    .isInstanceOf(ConflictException.class);
+            assertThat(rr.getItemAction()).isNull();
+            verify(orderService, never()).applyReturnedItemAction(any(), any());
         }
 
         @Test

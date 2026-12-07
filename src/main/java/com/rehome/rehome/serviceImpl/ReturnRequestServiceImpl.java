@@ -583,7 +583,10 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
             item.setDegraded(true);
             returnRequestRepository.save(item);
         } else {
-            if (Boolean.TRUE.equals(item.getDegraded())) {
+            // Cờ degraded có thể chỉ là dấu cũ của lần kiểm hàng; chỉ chặn RELIST khi yêu cầu này
+            // thật sự đã có ca xuống cấp (dữ liệu cũ: ca mở từ resolve trước B49, itemAction vẫn null).
+            if (Boolean.TRUE.equals(item.getDegraded())
+                    && degradedItemCaseRepository.findFirstByReturnRequest_IdOrderByCreatedAtDesc(item.getId()).isPresent()) {
                 throw new ConflictException("Degraded items use the compensation workflow.", "RETURN_ITEM_DEGRADED");
             }
             item.setItemAction(action);

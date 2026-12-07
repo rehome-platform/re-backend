@@ -48,6 +48,11 @@ public class MyProductResponse {
 
     private WithdrawalRef withdrawalRequest;
     private DegradedCaseRef degradedCase;
+    /**
+     * Vì sao món vô thừa nhận: END_OF_TERM | DEGRADED_NO_DECISION | DEGRADED_NOT_PICKED_UP |
+     * INVALID_RETURN_NOT_COLLECTED. Chỉ có giá trị khi status là UNCLAIMED hoặc DONATED (trao đi từ UNCLAIMED).
+     */
+    private com.rehome.rehome.entity.enums.UnclaimedReason unclaimedReason;
     private BigDecimal expectedPayout;
 
     private boolean featured;

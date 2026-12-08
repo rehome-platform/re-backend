@@ -79,6 +79,18 @@ public interface DonationRepository extends JpaRepository<Donation, UUID> {
 
     long countByWarehouse_IdAndCampaign_IdAndStatus(UUID warehouseId, UUID campaignId, DonationStatus status);
 
+    /** B58: số lượt của chiến dịch theo (source, status). Mỗi phần tử: [DonationSource, DonationStatus, Long]. */
+    @Query("select d.source, d.status, count(d) from Donation d "
+            + "where d.campaign.id = :campaignId group by d.source, d.status")
+    List<Object[]> countByCampaignGroupedBySourceAndStatus(@Param("campaignId") UUID campaignId);
+
+    /** B58: lượt của chiến dịch theo các trạng thái cho trước, mới nhất trước (lấy ảnh cho bài tổng kết). */
+    @Query("select d from Donation d left join fetch d.product "
+            + "where d.campaign.id = :campaignId and d.status in :statuses "
+            + "order by d.createdAt desc")
+    List<Donation> findForCampaignNewestFirst(@Param("campaignId") UUID campaignId,
+                                              @Param("statuses") Collection<DonationStatus> statuses);
+
     @Query("select d from Donation d "
             + "left join fetch d.product "
             + "left join fetch d.campaign c "

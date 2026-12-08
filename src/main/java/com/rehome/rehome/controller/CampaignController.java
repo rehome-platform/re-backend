@@ -4,6 +4,7 @@ import com.rehome.rehome.dto.request.CreateCampaignDonationNoteRequest;
 import com.rehome.rehome.dto.request.CreateCampaignRequest;
 import com.rehome.rehome.dto.response.ApiResponse;
 import com.rehome.rehome.dto.response.CampaignPublicResponse;
+import com.rehome.rehome.dto.response.CampaignDonationSummaryResponse;
 import com.rehome.rehome.dto.response.CampaignStatusResponse;
 import com.rehome.rehome.dto.response.DonationNoteResponse;
 import com.rehome.rehome.dto.response.PageResponse;
@@ -16,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -112,6 +114,38 @@ public class CampaignController {
         PageResponse<DonationNoteResponse> result =
                 donationService.listCampaignDonationNotes(account.getId(), id, page, size);
         return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
+    @PutMapping("/{id}/donation-notes/{noteId}")
+    @PreAuthorize("hasRole('ORGANIZATION')")
+    @Operation(summary = "Tổ chức sửa note quyên góp của chiến dịch đang mở; photoUrls là danh sách ảnh cuối cùng (B57)")
+    public ResponseEntity<ApiResponse<DonationNoteResponse>> updateDonationNote(
+            @PathVariable UUID id,
+            @PathVariable UUID noteId,
+            @Valid @RequestBody CreateCampaignDonationNoteRequest request,
+            @AuthenticationPrincipal Account account) {
+        DonationNoteResponse result = donationService.updateCampaignDonationNote(account.getId(), id, noteId, request);
+        return ResponseEntity.ok(ApiResponse.success(result, "Đã cập nhật note quyên góp"));
+    }
+
+    @DeleteMapping("/{id}/donation-notes/{noteId}")
+    @PreAuthorize("hasRole('ORGANIZATION')")
+    @Operation(summary = "Tổ chức xoá note quyên góp của chiến dịch đang mở (B57)")
+    public ResponseEntity<ApiResponse<Void>> deleteDonationNote(
+            @PathVariable UUID id,
+            @PathVariable UUID noteId,
+            @AuthenticationPrincipal Account account) {
+        donationService.deleteCampaignDonationNote(account.getId(), id, noteId);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xoá note quyên góp"));
+    }
+
+    @GetMapping("/{id}/summary")
+    @PreAuthorize("hasRole('ORGANIZATION')")
+    @Operation(summary = "Tổng kết chiến dịch theo lượt + ảnh cho bài tổng kết, chỉ tổ chức sở hữu (B58)")
+    public ResponseEntity<ApiResponse<CampaignDonationSummaryResponse>> getCampaignSummary(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Account account) {
+        return ResponseEntity.ok(ApiResponse.success(donationService.getCampaignSummary(account.getId(), id)));
     }
     @org.springframework.web.bind.annotation.PatchMapping("/{id}/unhide")
     @PreAuthorize("hasRole('MODERATOR')")

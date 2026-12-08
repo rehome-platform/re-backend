@@ -184,6 +184,9 @@ public enum ErrorCode {
 
     CAMPAIGN_NOT_ACCEPTING(HttpStatus.CONFLICT, "Chiến dịch hiện không nhận quyên góp."),
     CAMPAIGN_HIDDEN(HttpStatus.CONFLICT, "Chiến dịch đang bị ẩn."),
+    DONATION_NOTE_NOT_FOUND(HttpStatus.NOT_FOUND, "Không tìm thấy ghi chép quyên góp."),
+    DONATION_NOTE_LOCKED(HttpStatus.CONFLICT,
+            "Chiến dịch đã đóng hoặc đang bị ẩn, không thể sửa hoặc xoá ghi chép quyên góp."),
     CAMPAIGN_NOT_AT_WAREHOUSE(HttpStatus.CONFLICT, "Chiến dịch không nhận đồ tại kho đang giữ sản phẩm."),
     PRODUCT_NOT_DONATABLE(HttpStatus.CONFLICT,
             "Sản phẩm không ở trạng thái có thể quyên góp."),

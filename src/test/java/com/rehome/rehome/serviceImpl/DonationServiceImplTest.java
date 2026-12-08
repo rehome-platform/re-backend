@@ -1657,4 +1657,312 @@ class DonationServiceImplTest {
 
         verifyNoInteractions(organizationProfileRepository, donationRepository);
     }
+
+    // =====================================================================
+    // B57: sửa / xoá ghi chép quyên góp
+    // =====================================================================
+
+    private DonationNote existingNote(UUID noteId, UUID campaignId) {
+        return DonationNote.builder()
+                .id(noteId)
+                .campaign(Campaign.builder().id(campaignId).build())
+                .donorName("Trần Thị B")
+                .isAnonymous(false)
+                .note("1 túi quần áo")
+                .photoUrls(new java.util.ArrayList<>(List.of(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2)))
+                .createdAt(Instant.parse("2026-12-01T00:00:00Z"))
+                .build();
+    }
+
+    private Campaign stubCampaignWithStatus(UUID campaignId, UUID orgId, CampaignStatus status) {
+        Campaign campaign = campaignOf(campaignId, orgId);
+        campaign.setStatus(status);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(campaign));
+        return campaign;
+    }
+
+    @Test
+    void updateCampaignDonationNote_replacesFieldsAndPhotosAndSetsUpdatedAt() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        DonationNote note = existingNote(noteId, campaignId);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.of(note));
+        String newPhoto = "http://localhost:8080/files/donations/c.jpg";
+
+        DonationNoteResponse res = service.updateCampaignDonationNote(orgId, campaignId, noteId,
+                new CreateCampaignDonationNoteRequest("Lê Văn C", true, "2 túi quần áo",
+                        List.of(LOCAL_DONATION_PHOTO_2, newPhoto)));
+
+        // Ẩn danh -> không lưu tên; ảnh = đúng danh sách gửi lên (giữ ảnh 2, bỏ ảnh 1, thêm ảnh mới)
+        assertThat(note.getDonorName()).isNull();
+        assertThat(note.getIsAnonymous()).isTrue();
+        assertThat(note.getNote()).isEqualTo("2 túi quần áo");
+        assertThat(note.getPhotoUrls()).containsExactly(LOCAL_DONATION_PHOTO_2, newPhoto);
+        assertThat(note.getUpdatedAt()).isNotNull();
+        verify(donationNoteRepository).save(note);
+        verify(moderation).check(orgId, "DONATION_NOTE", "2 túi quần áo");
+
+        assertThat(res.getPhotoUrls()).containsExactly(LOCAL_DONATION_PHOTO_2, newPhoto);
+        assertThat(res.getUpdatedAt()).isEqualTo(note.getUpdatedAt());
+        assertThat(res.getCreatedAt()).isEqualTo(Instant.parse("2026-12-01T00:00:00Z"));
+    }
+
+    @Test
+    void updateCampaignDonationNote_nullPhotoUrls_removesAllPhotos() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        DonationNote note = existingNote(noteId, campaignId);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.of(note));
+
+        DonationNoteResponse res = service.updateCampaignDonationNote(orgId, campaignId, noteId,
+                new CreateCampaignDonationNoteRequest("Trần Thị B", false, "1 túi quần áo"));
+
+        assertThat(note.getPhotoUrls()).isEmpty();
+        assertThat(res.getPhotoUrls()).isEmpty();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = CampaignStatus.class, names = {"CLOSED", "HIDDEN"})
+    void updateCampaignDonationNote_campaignNotOpen_conflictDonationNoteLocked(CampaignStatus status) {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, status);
+        DonationNote note = existingNote(noteId, campaignId);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.of(note));
+
+        assertThatThrownBy(() -> service.updateCampaignDonationNote(orgId, campaignId, noteId,
+                new CreateCampaignDonationNoteRequest("Lê Văn C", false, "sửa")))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo(ErrorCode.DONATION_NOTE_LOCKED);
+        assertThat(note.getNote()).isEqualTo("1 túi quần áo");
+        verify(donationNoteRepository, never()).save(any());
+    }
+
+    @Test
+    void updateCampaignDonationNote_noteOfAnotherCampaign_notFound() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.updateCampaignDonationNote(orgId, campaignId, noteId,
+                new CreateCampaignDonationNoteRequest("Lê Văn C", false, "sửa")))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo(ErrorCode.DONATION_NOTE_NOT_FOUND);
+    }
+
+    @Test
+    void updateCampaignDonationNote_campaignOfAnotherOrganization_forbidden() {
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, UUID.randomUUID(), CampaignStatus.OPEN);
+
+        assertThatThrownBy(() -> service.updateCampaignDonationNote(UUID.randomUUID(), campaignId, UUID.randomUUID(),
+                new CreateCampaignDonationNoteRequest("Lê Văn C", false, "sửa")))
+                .isInstanceOf(ForbiddenException.class);
+        verify(donationNoteRepository, never()).findByIdAndCampaign_Id(any(), any());
+    }
+
+    @Test
+    void updateCampaignDonationNote_invalidBody_badRequestBeforeLookup() {
+        assertThatThrownBy(() -> service.updateCampaignDonationNote(UUID.randomUUID(), UUID.randomUUID(),
+                UUID.randomUUID(), new CreateCampaignDonationNoteRequest(" ", false, "x",
+                        List.of("http://localhost:8080/files/products/a.jpg"))))
+                .isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(campaignRepository, donationNoteRepository);
+    }
+
+    @Test
+    void deleteCampaignDonationNote_openCampaign_deletesNote() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        DonationNote note = existingNote(noteId, campaignId);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.of(note));
+
+        service.deleteCampaignDonationNote(orgId, campaignId, noteId);
+
+        verify(donationNoteRepository).delete(note);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = CampaignStatus.class, names = {"CLOSED", "HIDDEN"})
+    void deleteCampaignDonationNote_campaignNotOpen_conflictAndKeepsNote(CampaignStatus status) {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, status);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId))
+                .thenReturn(Optional.of(existingNote(noteId, campaignId)));
+
+        assertThatThrownBy(() -> service.deleteCampaignDonationNote(orgId, campaignId, noteId))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo(ErrorCode.DONATION_NOTE_LOCKED);
+        verify(donationNoteRepository, never()).delete(any());
+    }
+
+    @Test
+    void deleteCampaignDonationNote_noteOfAnotherCampaign_notFound() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        UUID noteId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        when(donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.deleteCampaignDonationNote(orgId, campaignId, noteId))
+                .isInstanceOf(AppException.class)
+                .extracting(e -> ((AppException) e).getErrorCode())
+                .isEqualTo(ErrorCode.DONATION_NOTE_NOT_FOUND);
+        verify(donationNoteRepository, never()).delete(any());
+    }
+
+    // =====================================================================
+    // B58: tổng kết chiến dịch
+    // =====================================================================
+
+    private Donation summaryDonation(DonationSource source, DonationStatus status, String createdAt) {
+        return Donation.builder()
+                .id(UUID.randomUUID())
+                .source(source)
+                .status(status)
+                .createdAt(Instant.parse(createdAt))
+                .build();
+    }
+
+    @Test
+    void getCampaignSummary_countsPerSourceAndStatus_excludingOnHold() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.CLOSED);
+        when(donationRepository.countByCampaignGroupedBySourceAndStatus(campaignId)).thenReturn(List.of(
+                new Object[]{DonationSource.DIRECT, DonationStatus.HANDED_OVER, 4L},
+                new Object[]{DonationSource.DIRECT, DonationStatus.PENDING_PICKUP, 2L},
+                new Object[]{DonationSource.DIRECT, DonationStatus.ON_HOLD, 7L},
+                new Object[]{DonationSource.CONSIGNED_ITEM, DonationStatus.HANDED_OVER, 3L},
+                new Object[]{DonationSource.CONSIGNED_ITEM, DonationStatus.ON_HOLD, 1L}));
+        when(donationNoteRepository.countByCampaign_Id(campaignId)).thenReturn(5L);
+
+        var res = service.getCampaignSummary(orgId, campaignId);
+
+        assertThat(res.getDirect().getTotal()).isEqualTo(6);
+        assertThat(res.getDirect().getHandedOver()).isEqualTo(4);
+        assertThat(res.getDirect().getPendingPickup()).isEqualTo(2);
+        assertThat(res.getConsigned().getTotal()).isEqualTo(3);
+        assertThat(res.getConsigned().getHandedOver()).isEqualTo(3);
+        assertThat(res.getConsigned().getPendingPickup()).isZero();
+        assertThat(res.getOwnAddress().getTotal()).isEqualTo(5);
+        assertThat(res.getVerifiedCount()).isEqualTo(9);
+        assertThat(res.getTotalDonations()).isEqualTo(14);
+        assertThat(res.getPhotos()).isEmpty();
+        // Lấy ảnh chỉ từ lượt còn tính (không ON_HOLD)
+        verify(donationRepository).findForCampaignNewestFirst(campaignId,
+                List.of(DonationStatus.PENDING_PICKUP, DonationStatus.HANDED_OVER));
+    }
+
+    @Test
+    void getCampaignSummary_hiddenCampaign_stillReturnsNumbers() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.HIDDEN);
+        when(donationNoteRepository.countByCampaign_Id(campaignId)).thenReturn(2L);
+
+        var res = service.getCampaignSummary(orgId, campaignId);
+
+        assertThat(res.getDirect().getTotal()).isZero();
+        assertThat(res.getConsigned().getTotal()).isZero();
+        assertThat(res.getTotalDonations()).isEqualTo(2);
+    }
+
+    @Test
+    void getCampaignSummary_otherOrganization_forbidden() {
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, UUID.randomUUID(), CampaignStatus.OPEN);
+
+        assertThatThrownBy(() -> service.getCampaignSummary(UUID.randomUUID(), campaignId))
+                .isInstanceOf(ForbiddenException.class);
+        verifyNoInteractions(donationRepository);
+    }
+
+    @Test
+    void getCampaignSummary_photosNewestFirstWithKindsAndNoDuplicates() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.CLOSED);
+
+        Product consignedProduct = Product.builder().id("HN-AK-000001").build();
+        Donation consigned = summaryDonation(DonationSource.CONSIGNED_ITEM, DonationStatus.HANDED_OVER,
+                "2026-12-05T00:00:00Z");
+        consigned.setProduct(consignedProduct);
+        Donation direct = summaryDonation(DonationSource.DIRECT, DonationStatus.PENDING_PICKUP,
+                "2026-12-03T00:00:00Z");
+        direct.setPhotoUrls(new java.util.ArrayList<>(List.of("https://cdn/direct-1.jpg")));
+        direct.setNote("2 áo khoác\n\nẢnh hiện vật: ![Hiện vật 1](https://cdn/embedded-1.jpg) "
+                + "![Hiện vật 2](https://cdn/direct-1.jpg)");
+        when(donationRepository.findForCampaignNewestFirst(eq(campaignId), any()))
+                .thenReturn(List.of(consigned, direct));
+        when(productPhotoRepository.findByProduct_IdInOrderByDisplayOrderAscIdAsc(any())).thenReturn(List.of(
+                com.rehome.rehome.entity.marketplace.ProductPhoto.builder().product(consignedProduct)
+                        .imageUrl("https://cdn/product-first.jpg").build(),
+                com.rehome.rehome.entity.marketplace.ProductPhoto.builder().product(consignedProduct)
+                        .imageUrl("https://cdn/product-second.jpg").build()));
+
+        DonationNote newestNote = donationNote(campaignId, "Trần Thị B", false);
+        newestNote.setCreatedAt(Instant.parse("2026-12-07T00:00:00Z"));
+        newestNote.setPhotoUrls(new java.util.ArrayList<>(List.of("https://cdn/note-1.jpg")));
+        DonationNote oldestNote = donationNote(campaignId, null, true);
+        oldestNote.setCreatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+        oldestNote.setPhotoUrls(new java.util.ArrayList<>(List.of("https://cdn/note-old.jpg")));
+        when(donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId))
+                .thenReturn(List.of(newestNote, oldestNote));
+
+        var res = service.getCampaignSummary(orgId, campaignId);
+
+        assertThat(res.getPhotos()).extracting(p -> p.getUrl() + "|" + p.getKind()).containsExactly(
+                "https://cdn/note-1.jpg|NOTE",
+                "https://cdn/product-first.jpg|CONSIGNED",
+                "https://cdn/direct-1.jpg|DIRECT",
+                "https://cdn/embedded-1.jpg|DIRECT",
+                "https://cdn/note-old.jpg|NOTE");
+    }
+
+    @Test
+    void getCampaignSummary_photosCappedAtThirty() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubCampaignWithStatus(campaignId, orgId, CampaignStatus.OPEN);
+        List<DonationNote> notes = new java.util.ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            DonationNote note = donationNote(campaignId, "Người " + i, false);
+            note.setCreatedAt(Instant.parse("2026-12-01T00:00:00Z").minusSeconds(i));
+            List<String> urls = new java.util.ArrayList<>();
+            for (int j = 0; j < 5; j++) {
+                urls.add("https://cdn/n" + i + "-" + j + ".jpg");
+            }
+            note.setPhotoUrls(urls);
+            notes.add(note);
+        }
+        when(donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId)).thenReturn(notes);
+
+        var res = service.getCampaignSummary(orgId, campaignId);
+
+        assertThat(res.getPhotos()).hasSize(30);
+        assertThat(res.getPhotos().get(0).getUrl()).isEqualTo("https://cdn/n0-0.jpg");
+    }
+
+    @Test
+    void imagesEmbeddedInNote_extractsMarkdownImagesOnly() {
+        assertThat(DonationServiceImpl.imagesEmbeddedInNote(
+                "Ảnh hiện vật: ![a](https://cdn/1.jpg) text https://cdn/plain.jpg ![](http://x/2.png)"))
+                .containsExactly("https://cdn/1.jpg", "http://x/2.png");
+        assertThat(DonationServiceImpl.imagesEmbeddedInNote(null)).isEmpty();
+    }
 }

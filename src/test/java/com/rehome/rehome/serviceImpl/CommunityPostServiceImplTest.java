@@ -1223,14 +1223,32 @@ class CommunityPostServiceImplTest {
         assertThat(captor.getValue().getCampaign().getId()).isEqualTo(campaignId);
     }
 
+    // B58: bài tổng kết đăng sau khi chiến dịch đóng vẫn phải gắn được chiến dịch.
     @Test
-    void createPost_campaignClosed_treatedAsNotFound() {
+    void createPost_ownClosedCampaign_attachesCampaign() {
         UUID orgId = UUID.randomUUID();
         UUID campaignId = UUID.randomUUID();
         stubVerifiedOrganization(orgId);
+        stubPostSaveAssignsId();
         Campaign closed = openCampaignOf(campaignId, orgId);
         closed.setStatus(CampaignStatus.CLOSED);
         when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(closed));
+
+        service.createPost(orgId, new CreatePostRequest("Tổng kết chiến dịch", null, campaignId.toString()));
+
+        ArgumentCaptor<CommunityPost> captor = ArgumentCaptor.forClass(CommunityPost.class);
+        verify(communityPostRepository).save(captor.capture());
+        assertThat(captor.getValue().getCampaign().getId()).isEqualTo(campaignId);
+    }
+
+    @Test
+    void createPost_hiddenCampaign_stillTreatedAsNotFound() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubVerifiedOrganization(orgId);
+        Campaign hidden = openCampaignOf(campaignId, orgId);
+        hidden.setStatus(CampaignStatus.HIDDEN);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(hidden));
 
         assertThatThrownBy(() -> service.createPost(orgId,
                 new CreatePostRequest("Xin chào", null, campaignId.toString())))
@@ -1238,6 +1256,24 @@ class CommunityPostServiceImplTest {
                 .hasMessage("Không tìm thấy chiến dịch.");
 
         verify(communityPostRepository, never()).save(any());
+    }
+
+    @Test
+    void updatePost_ownClosedCampaign_attachesCampaign() {
+        UUID orgId = UUID.randomUUID();
+        UUID postId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        CommunityPost entity = post(postId, orgId, ContentStatus.VISIBLE);
+        Campaign closed = openCampaignOf(campaignId, orgId);
+        closed.setStatus(CampaignStatus.CLOSED);
+        when(communityPostRepository.findById(postId)).thenReturn(Optional.of(entity));
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(closed));
+
+        PostUpdateResponse res = service.updatePost(orgId, postId,
+                new UpdatePostRequest("Tổng kết chiến dịch", null, campaignId.toString()));
+
+        assertThat(entity.getCampaign().getId()).isEqualTo(campaignId);
+        assertThat(res.getCampaignId()).isEqualTo(campaignId.toString());
     }
 
     @Test

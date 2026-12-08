@@ -58,6 +58,10 @@ public class DonationNote {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** Lần sửa gần nhất (B57); null nếu chưa sửa lần nào — app dựa vào đây để hiện "đã sửa". */
+    @Column(name = "updated_at", nullable = true)
+    private Instant updatedAt;
+
     @PrePersist
     private void onCreate() {
         Instant now = Instant.now();

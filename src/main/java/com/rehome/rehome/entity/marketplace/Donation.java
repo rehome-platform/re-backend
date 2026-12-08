@@ -60,6 +60,7 @@ public class Donation {
 
     @ElementCollection
     @CollectionTable(name = "donation_photos", joinColumns = @JoinColumn(name = "donation_id"))
+    @org.hibernate.annotations.BatchSize(size = 50)
     @OrderColumn(name = "display_order")
     @Column(name = "url", nullable = false, length = 2048)
     @Builder.Default

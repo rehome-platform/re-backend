@@ -27,4 +27,7 @@ public class DonationNoteResponse {
     private List<String> photoUrls;
 
     private Instant createdAt;
+
+    /** Null nếu ghi chép chưa được sửa lần nào. */
+    private Instant updatedAt;
 }

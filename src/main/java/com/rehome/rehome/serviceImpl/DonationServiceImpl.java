@@ -13,6 +13,7 @@ import com.rehome.rehome.dto.request.CreateCampaignDonationNoteRequest;
 import com.rehome.rehome.dto.request.CreateDonationNoteRequest;
 import com.rehome.rehome.dto.request.CreateDonationRequest;
 import com.rehome.rehome.dto.request.HandoverDonationsRequest;
+import com.rehome.rehome.dto.response.CampaignDonationSummaryResponse;
 import com.rehome.rehome.dto.response.DonationHandoverResponse;
 import com.rehome.rehome.dto.response.DonationProductResponse;
 import com.rehome.rehome.dto.response.DonationNoteResponse;
@@ -66,6 +67,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -78,6 +84,13 @@ public class DonationServiceImpl implements DonationService {
             "Không tìm thấy tổ chức hoặc điểm ký gửi.";
     private static final String INVALID_DONATION_LIST = "Danh sách quyên góp không hợp lệ.";
     private static final int MAX_PAGE_SIZE = 50;
+    private static final int SUMMARY_PHOTO_LIMIT = 30;
+
+    /**
+     * Ảnh nhúng trong ghi chú lượt quầy dạng markdown {@code ![nhãn](https://...)} — web Moderator chưa có
+     * cột ảnh riêng thì nhúng vào ghi chú. Cùng quy tắc với app (orgPortal/utils/donationNote.js).
+     */
+    private static final Pattern NOTE_IMAGE = Pattern.compile("!\\[[^\\]]*\\]\\((https?://[^\\s)]+)\\)");
 
     private final com.rehome.rehome.component.AuditLogger auditLogger;
     private final com.rehome.rehome.service.ContentModerationService moderation;
@@ -543,15 +556,163 @@ public class DonationServiceImpl implements DonationService {
     @Transactional(readOnly = true)
     public PageResponse<DonationNoteResponse> listCampaignDonationNotes(UUID organizationAccountId, UUID campaignId,
                                                                           int page, int size) {
+        requireOwnCampaign(organizationAccountId, campaignId);
+
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
+        Page<DonationNote> notes = donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId, pageable);
+        return PageResponse.from(notes.map(DonationServiceImpl::toNoteResponse));
+    }
+
+    @Override
+    @Transactional
+    public DonationNoteResponse updateCampaignDonationNote(UUID organizationAccountId, UUID campaignId, UUID noteId,
+                                                            CreateCampaignDonationNoteRequest request) {
+        boolean anonymous = requireDonorNameOrAnonymous(request.getIsAnonymous(), request.getDonorName());
+        // Danh sách ảnh cuối cùng: ảnh cũ muốn giữ thì app gửi lại, không gửi (null) = bỏ hết ảnh.
+        List<String> photoUrls = validateDonationNotePhotoUrls(request.getPhotoUrls());
+
+        DonationNote donationNote = requireEditableNote(organizationAccountId, campaignId, noteId);
+        moderation.check(organizationAccountId, "DONATION_NOTE", request.getNote());
+
+        donationNote.setDonorName(anonymous ? null : request.getDonorName());
+        donationNote.setIsAnonymous(anonymous);
+        donationNote.setNote(request.getNote());
+        donationNote.getPhotoUrls().clear();
+        donationNote.getPhotoUrls().addAll(photoUrls);
+        donationNote.setUpdatedAt(Instant.now());
+        donationNoteRepository.save(donationNote);
+
+        return toNoteResponse(donationNote);
+    }
+
+    @Override
+    @Transactional
+    public void deleteCampaignDonationNote(UUID organizationAccountId, UUID campaignId, UUID noteId) {
+        // Xoá hẳn (ảnh trong donation_note_photos đi theo): biến khỏi danh sách và khỏi donationNoteCount.
+        donationNoteRepository.delete(requireEditableNote(organizationAccountId, campaignId, noteId));
+    }
+
+    /** 404 chiến dịch, 403 không phải tổ chức sở hữu, 404 ghi chép không thuộc chiến dịch, 409 chiến dịch không OPEN. */
+    private DonationNote requireEditableNote(UUID organizationAccountId, UUID campaignId, UUID noteId) {
+        Campaign campaign = requireOwnCampaign(organizationAccountId, campaignId);
+        DonationNote donationNote = donationNoteRepository.findByIdAndCampaign_Id(noteId, campaignId)
+                .orElseThrow(() -> new AppException(ErrorCode.DONATION_NOTE_NOT_FOUND));
+        // Đã đóng / bị ẩn thì khoá: số liệu bài tổng kết đã đăng không được lệch về sau.
+        if (campaign.getStatus() != CampaignStatus.OPEN) {
+            throw new AppException(ErrorCode.DONATION_NOTE_LOCKED);
+        }
+        return donationNote;
+    }
+
+    private Campaign requireOwnCampaign(UUID organizationAccountId, UUID campaignId) {
         Campaign campaign = campaignRepository.findById(campaignId)
                 .orElseThrow(() -> new IllegalArgumentException(CAMPAIGN_NOT_FOUND));
         if (!campaign.getOrganization().getAccountId().equals(organizationAccountId)) {
             throw new ForbiddenException("Chiến dịch không thuộc tổ chức của bạn.");
         }
+        return campaign;
+    }
 
-        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE));
-        Page<DonationNote> notes = donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId, pageable);
-        return PageResponse.from(notes.map(DonationServiceImpl::toNoteResponse));
+    @Override
+    @Transactional(readOnly = true)
+    public CampaignDonationSummaryResponse getCampaignSummary(UUID organizationAccountId, UUID campaignId) {
+        // Chiến dịch bị ẩn vẫn trả số liệu; app tự ẩn nút đăng bài.
+        requireOwnCampaign(organizationAccountId, campaignId);
+
+        Map<DonationSource, Map<DonationStatus, Long>> counts = new EnumMap<>(DonationSource.class);
+        for (Object[] row : donationRepository.countByCampaignGroupedBySourceAndStatus(campaignId)) {
+            counts.computeIfAbsent((DonationSource) row[0], k -> new EnumMap<>(DonationStatus.class))
+                    .put((DonationStatus) row[1], (Long) row[2]);
+        }
+        CampaignDonationSummaryResponse.VerifiedCount direct = verifiedCount(counts.get(DonationSource.DIRECT));
+        CampaignDonationSummaryResponse.VerifiedCount consigned = verifiedCount(counts.get(DonationSource.CONSIGNED_ITEM));
+        long ownAddress = donationNoteRepository.countByCampaign_Id(campaignId);
+        long verified = direct.getTotal() + consigned.getTotal();
+
+        return CampaignDonationSummaryResponse.builder()
+                .direct(direct)
+                .consigned(consigned)
+                .ownAddress(new CampaignDonationSummaryResponse.NoteCount(ownAddress))
+                .verifiedCount(verified)
+                .totalDonations(verified + ownAddress)
+                .photos(summaryPhotos(campaignId))
+                .build();
+    }
+
+    /** Lượt ON_HOLD (tạm giữ, có thể bị chuyển sang chiến dịch khác) không tính. */
+    private static CampaignDonationSummaryResponse.VerifiedCount verifiedCount(Map<DonationStatus, Long> byStatus) {
+        Map<DonationStatus, Long> safe = byStatus == null ? Map.of() : byStatus;
+        long handedOver = safe.getOrDefault(DonationStatus.HANDED_OVER, 0L);
+        long pendingPickup = safe.getOrDefault(DonationStatus.PENDING_PICKUP, 0L);
+        return new CampaignDonationSummaryResponse.VerifiedCount(handedOver + pendingPickup, handedOver, pendingPickup);
+    }
+
+    /** Một lượt / một ghi chép có ảnh, để trộn hai nguồn theo thời gian. */
+    private record SummaryPhotoSource(Instant createdAt, Donation donation, DonationNote note) {
+    }
+
+    /**
+     * Tối đa 30 ảnh, mới nhất trước, bỏ trùng: lượt ký gửi → ảnh đầu của món (CONSIGNED); lượt quầy →
+     * photoUrls rồi ảnh nhúng trong ghi chú (DIRECT); ghi chép tại địa chỉ riêng → photoUrls (NOTE).
+     * Duyệt từ mới tới cũ và dừng khi đủ 30, nên chỉ nạp ảnh của những lượt thực sự cần.
+     */
+    private List<CampaignDonationSummaryResponse.Photo> summaryPhotos(UUID campaignId) {
+        List<Donation> donations = donationRepository.findForCampaignNewestFirst(
+                campaignId, List.of(DonationStatus.PENDING_PICKUP, DonationStatus.HANDED_OVER));
+        List<DonationNote> notes = donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId);
+        Map<String, String> firstPhotoByProductId = loadFirstPhotoUrls(donations);
+
+        List<SummaryPhotoSource> sources = new ArrayList<>(donations.size() + notes.size());
+        donations.forEach(d -> sources.add(new SummaryPhotoSource(d.getCreatedAt(), d, null)));
+        notes.forEach(n -> sources.add(new SummaryPhotoSource(n.getCreatedAt(), null, n)));
+        sources.sort(Comparator.comparing(SummaryPhotoSource::createdAt,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        Map<String, String> kindByUrl = new LinkedHashMap<>();
+        for (SummaryPhotoSource source : sources) {
+            if (kindByUrl.size() >= SUMMARY_PHOTO_LIMIT) {
+                break;
+            }
+            if (source.note() != null) {
+                addSummaryPhotos(kindByUrl, source.note().getPhotoUrls(), "NOTE");
+            } else if (source.donation().getSource() == DonationSource.CONSIGNED_ITEM) {
+                Product product = source.donation().getProduct();
+                String url = product == null ? null : firstPhotoByProductId.get(product.getId());
+                addSummaryPhotos(kindByUrl, url == null ? List.of() : List.of(url), "CONSIGNED");
+            } else {
+                addSummaryPhotos(kindByUrl, source.donation().getPhotoUrls(), "DIRECT");
+                addSummaryPhotos(kindByUrl, imagesEmbeddedInNote(source.donation().getNote()), "DIRECT");
+            }
+        }
+        return kindByUrl.entrySet().stream()
+                .map(e -> new CampaignDonationSummaryResponse.Photo(e.getKey(), e.getValue()))
+                .toList();
+    }
+
+    private static void addSummaryPhotos(Map<String, String> kindByUrl, List<String> urls, String kind) {
+        if (urls == null) {
+            return;
+        }
+        for (String url : urls) {
+            if (kindByUrl.size() >= SUMMARY_PHOTO_LIMIT) {
+                return;
+            }
+            if (StringUtils.hasText(url)) {
+                kindByUrl.putIfAbsent(url, kind);
+            }
+        }
+    }
+
+    static List<String> imagesEmbeddedInNote(String note) {
+        if (!StringUtils.hasText(note)) {
+            return List.of();
+        }
+        List<String> urls = new ArrayList<>();
+        Matcher matcher = NOTE_IMAGE.matcher(note);
+        while (matcher.find()) {
+            urls.add(matcher.group(1));
+        }
+        return urls;
     }
 
     private boolean requireDonorNameOrAnonymous(Boolean isAnonymousFlag, String donorName) {
@@ -592,6 +753,7 @@ public class DonationServiceImpl implements DonationService {
                 // Session đóng (open-in-view tắt) → LazyInitializationException, đúng lỗi B54.
                 .photoUrls(donationNote.getPhotoUrls() == null ? List.of() : List.copyOf(donationNote.getPhotoUrls()))
                 .createdAt(donationNote.getCreatedAt())
+                .updatedAt(donationNote.getUpdatedAt())
                 .build();
     }
 

@@ -418,7 +418,7 @@ public class CommunityPostServiceImpl implements CommunityPostService {
         if (organization.getVerificationStatus() != VerificationStatus.VERIFIED) {
             throw new ForbiddenException("Hồ sơ tổ chức chưa được xác minh.");
         }
-        Campaign campaign = resolveOwnOpenCampaignOrNull(organizationAccountId, request.getCampaignId(), null);
+        Campaign campaign = resolveOwnCampaignOrNull(organizationAccountId, request.getCampaignId(), null);
 
         var moderationAction = moderation.evaluateForReview(request.getContent());
         CommunityPost post = CommunityPost.builder()
@@ -462,7 +462,7 @@ public class CommunityPostServiceImpl implements CommunityPostService {
             throw new ConflictException(
                     "Bài viết đã bị gỡ do vi phạm, không thể sửa.", "POST_ALREADY_REMOVED");
         }
-        Campaign campaign = resolveOwnOpenCampaignOrNull(organizationAccountId, request.getCampaignId(), post.getCampaign());
+        Campaign campaign = resolveOwnCampaignOrNull(organizationAccountId, request.getCampaignId(), post.getCampaign());
 
         var moderationAction = moderation.evaluateForReview(request.getContent());
         post.setContent(request.getContent());
@@ -527,7 +527,11 @@ public class CommunityPostServiceImpl implements CommunityPostService {
                 .toList();
     }
 
-    private Campaign resolveOwnOpenCampaignOrNull(UUID organizationAccountId, String rawCampaignId,
+    /**
+     * Chiến dịch của chính tổ chức, đang OPEN hoặc đã CLOSED (B58: bài tổng kết đăng sau khi đóng vẫn gắn được
+     * chiến dịch). HIDDEN (ẩn do vi phạm) vẫn bị chặn. Không hợp lệ thì coi như không tìm thấy.
+     */
+    private Campaign resolveOwnCampaignOrNull(UUID organizationAccountId, String rawCampaignId,
             Campaign currentCampaign) {
         if (!StringUtils.hasText(rawCampaignId)) {
             return null;
@@ -543,7 +547,7 @@ public class CommunityPostServiceImpl implements CommunityPostService {
         }
         return campaignRepository.findById(campaignId)
                 .filter(c -> c.getOrganization().getAccountId().equals(organizationAccountId))
-                .filter(c -> c.getStatus() == CampaignStatus.OPEN)
+                .filter(c -> c.getStatus() == CampaignStatus.OPEN || c.getStatus() == CampaignStatus.CLOSED)
                 .filter(c -> c.getOrganization().getAccount() == null
                         || c.getOrganization().getAccount().getStatus()
                         != com.rehome.rehome.entity.enums.AccountStatus.BANNED)

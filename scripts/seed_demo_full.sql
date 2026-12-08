@@ -1652,14 +1652,16 @@ INSERT INTO return_request_photos (id, return_request_id, image_url, source) VAL
 
 -- Ca đền bù hàng xuống cấp: người ký gửi đã chọn FULL_COMPENSATION và ĐÃ ĐƯỢC TRẢ TIỀN.
 -- compensation_amount = price_at_order * (1 - hoa hồng kỳ áp dụng) = 260.000 * 0.9 = 234.000đ,
--- snapshot lúc mở ca. Chọn FULL_COMPENSATION nghĩa là nhường món cho nền tảng, nên
--- sản phẩm HN-CV-000057 chuyển sang PLATFORM_OWNED.
+-- snapshot lúc mở ca, cùng hai số đã dùng để tính (base_price, commission_rate - B56).
+-- Chọn FULL_COMPENSATION nghĩa là nhường món cho nền tảng, nên sản phẩm HN-CV-000057
+-- chuyển sang PLATFORM_OWNED.
 INSERT INTO degraded_item_cases (id, product_id, return_request_id, moderator_id, choice,
-                                 compensation_amount, paid_amount, decision_deadline, decided_at,
+                                 compensation_amount, paid_amount, base_price, commission_rate,
+                                 decision_deadline, decided_at,
                                  picked_up_at, item_donated, last_reminder_sent_at, notes,
                                  version, created_at) VALUES
 ('c1000000-0000-4000-8000-000000000001', 'HN-CV-000057', 'c0000000-0000-4000-8000-000000000002',
- '2a000000-0000-4000-8000-000000000004', 'FULL_COMPENSATION', 234000, 234000,
+ '2a000000-0000-4000-8000-000000000004', 'FULL_COMPENSATION', 234000, 234000, 260000, 0.10,
  now() - interval '3 days' + interval '30 days', now() - interval '2 days', NULL, false, NULL,
  'Người ký gửi chọn nhận đền bù toàn bộ, nhường món hàng cho nền tảng thanh lý.',
  0, now() - interval '3 days'),
@@ -1667,20 +1669,20 @@ INSERT INTO degraded_item_cases (id, product_id, return_request_id, moderator_id
 -- trạng thái của DegradedItemCase (F-036).
 -- D1: chờ Member chọn, còn hạn 30 ngày, đã được nhắc 1 lần (reminderIntervalDays = 7 ngày)
 ('c1000000-0000-4000-8000-000000000002', 'HN-QK-000091', NULL,
- '2a000000-0000-4000-8000-000000000004', NULL, 216000, NULL,
+ '2a000000-0000-4000-8000-000000000004', NULL, 216000, NULL, 240000, 0.10,
  now() - interval '10 days' + interval '30 days', NULL, NULL, false, now() - interval '3 days',
  'Phát hiện vải bị ẩm mốc nhẹ ở gấu quần lúc kiểm kho định kỳ.',
  0, now() - interval '10 days'),
 -- D2: quá hạn 30 ngày không chọn -> hệ thống tự gán UNCLAIMED, không đền bù gì
 ('c1000000-0000-4000-8000-000000000003', 'HCM-CV-000092', NULL,
- '2a000000-0000-4000-8000-000000000002', 'UNCLAIMED', 212500, NULL,
+ '2a000000-0000-4000-8000-000000000002', 'UNCLAIMED', 212500, NULL, 250000, 0.15,
  now() - interval '40 days' + interval '30 days', now() - interval '1 day', NULL, false,
  now() - interval '33 days',
  'Chân váy bị tuột chỉ phát hiện lúc kiểm kho, Member không phản hồi trong hạn.',
  0, now() - interval '40 days'),
 -- D3: Member chọn PARTIAL_WITH_ITEM_BACK, đã được trả 50% và đã ra kho lấy lại hàng
 ('c1000000-0000-4000-8000-000000000004', 'HN-VL-000093', NULL,
- '2a000000-0000-4000-8000-000000000004', 'PARTIAL_WITH_ITEM_BACK', 324000, 162000,
+ '2a000000-0000-4000-8000-000000000004', 'PARTIAL_WITH_ITEM_BACK', 324000, 162000, 360000, 0.10,
  now() - interval '5 days' + interval '30 days', now() - interval '3 days', now() - interval '1 day',
  false, NULL,
  'Váy bị lem màu phát hiện lúc kiểm kho, Member chọn nhận lại hàng kèm đền bù một phần.',

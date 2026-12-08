@@ -1450,6 +1450,119 @@ class DonationServiceImplTest {
     }
 
     // =====================================================================
+    // B55: ảnh cho ghi chép quyên góp
+    // =====================================================================
+
+    private static final String LOCAL_DONATION_PHOTO_1 = "http://localhost:8080/files/donations/a.jpg";
+    private static final String LOCAL_DONATION_PHOTO_2 = "http://localhost:8080/files/donations/b.jpg";
+
+    private CreateCampaignDonationNoteRequest noteWithPhotos(List<String> photoUrls) {
+        return new CreateCampaignDonationNoteRequest("Trần Thị B", false, "1 túi quần áo", photoUrls);
+    }
+
+    @Test
+    void createCampaignDonationNote_withPhotos_storesThemInOrderAndReturnsThem() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubVerifiedOrganization(orgId);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(campaignOf(campaignId, orgId)));
+        stubNoteSaveAssignsId();
+
+        DonationNoteResponse res = service.createCampaignDonationNote(orgId, campaignId,
+                noteWithPhotos(List.of(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2)));
+
+        assertThat(res.getPhotoUrls()).containsExactly(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2);
+        ArgumentCaptor<DonationNote> captor = ArgumentCaptor.forClass(DonationNote.class);
+        verify(donationNoteRepository).save(captor.capture());
+        assertThat(captor.getValue().getPhotoUrls()).containsExactly(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2);
+        // Response không được giữ chính list của entity (PersistentBag lazy sau khi lưu, xem B54).
+        assertThat(res.getPhotoUrls()).isNotSameAs(captor.getValue().getPhotoUrls());
+    }
+
+    @Test
+    void createCampaignDonationNote_withoutPhotos_returnsEmptyList() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubVerifiedOrganization(orgId);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(campaignOf(campaignId, orgId)));
+        stubNoteSaveAssignsId();
+
+        DonationNoteResponse res = service.createCampaignDonationNote(orgId, campaignId, noteWithPhotos(null));
+
+        assertThat(res.getPhotoUrls()).isNotNull().isEmpty();
+    }
+
+    @Test
+    void createCampaignDonationNote_moreThanFivePhotos_throwsBadRequestBeforeSaving() {
+        List<String> sixPhotos = java.util.stream.IntStream.range(0, 6)
+                .mapToObj(i -> "http://localhost:8080/files/donations/" + i + ".jpg")
+                .toList();
+
+        assertThatThrownBy(() -> service.createCampaignDonationNote(UUID.randomUUID(), UUID.randomUUID(),
+                noteWithPhotos(sixPhotos)))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("5 ảnh");
+        verifyNoInteractions(organizationProfileRepository, campaignRepository, donationNoteRepository);
+    }
+
+    @Test
+    void createCampaignDonationNote_externalPhotoUrl_throwsBadRequestBeforeSaving() {
+        assertThatThrownBy(() -> service.createCampaignDonationNote(UUID.randomUUID(), UUID.randomUUID(),
+                noteWithPhotos(List.of("https://untrusted.example/garment.jpg"))))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("URL ảnh");
+        verifyNoInteractions(organizationProfileRepository, campaignRepository, donationNoteRepository);
+    }
+
+    @Test
+    void createCampaignDonationNote_photoFromAnotherUploadFolder_throwsBadRequest() {
+        assertThatThrownBy(() -> service.createCampaignDonationNote(UUID.randomUUID(), UUID.randomUUID(),
+                noteWithPhotos(List.of("http://localhost:8080/files/products/a.jpg"))))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("URL ảnh");
+        verifyNoInteractions(organizationProfileRepository, campaignRepository, donationNoteRepository);
+    }
+
+    @Test
+    void createCampaignDonationNote_cloudinaryPhoto_mustBeInDonationsFolder() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "cloudName", "rehome-demo");
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        String donationPhoto = "https://res.cloudinary.com/rehome-demo/image/upload/v1733650000/donations/abc.jpg";
+        String productPhoto = "https://res.cloudinary.com/rehome-demo/image/upload/v1733650000/products/abc.jpg";
+
+        assertThatThrownBy(() -> service.createCampaignDonationNote(orgId, campaignId,
+                noteWithPhotos(List.of(productPhoto))))
+                .isInstanceOf(BadRequestException.class);
+
+        stubVerifiedOrganization(orgId);
+        when(campaignRepository.findById(campaignId)).thenReturn(Optional.of(campaignOf(campaignId, orgId)));
+        stubNoteSaveAssignsId();
+        DonationNoteResponse res = service.createCampaignDonationNote(orgId, campaignId,
+                noteWithPhotos(List.of(donationPhoto)));
+        assertThat(res.getPhotoUrls()).containsExactly(donationPhoto);
+    }
+
+    @Test
+    void listCampaignDonationNotes_returnsPhotoUrlsForEachNote() {
+        UUID orgId = UUID.randomUUID();
+        UUID campaignId = UUID.randomUUID();
+        stubOwnCampaign(campaignId, orgId);
+        DonationNote withPhotos = donationNote(campaignId, "Trần Thị B", false);
+        withPhotos.setPhotoUrls(new java.util.ArrayList<>(List.of(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2)));
+        DonationNote withoutPhotos = donationNote(campaignId, null, true);
+        when(donationNoteRepository.findByCampaign_IdOrderByCreatedAtDesc(campaignId, NOTES_FIRST_PAGE_OF_20))
+                .thenReturn(new PageImpl<>(List.of(withPhotos, withoutPhotos)));
+
+        PageResponse<DonationNoteResponse> result = service.listCampaignDonationNotes(orgId, campaignId, 0, 20);
+
+        assertThat(result.getContent().get(0).getPhotoUrls())
+                .containsExactly(LOCAL_DONATION_PHOTO_1, LOCAL_DONATION_PHOTO_2)
+                .isNotSameAs(withPhotos.getPhotoUrls());
+        assertThat(result.getContent().get(1).getPhotoUrls()).isNotNull().isEmpty();
+    }
+
+    // =====================================================================
     // listCampaignDonationNotes  (OC-08)
     // =====================================================================
 

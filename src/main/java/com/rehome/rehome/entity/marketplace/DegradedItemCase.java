@@ -42,6 +42,17 @@ public class DegradedItemCase {
     @Column(name = "paid_amount", nullable = true, precision = 19, scale = 2)
     private BigDecimal paidAmount;
 
+    /**
+     * Snapshot lúc mở ca của 2 số đã dùng để tính compensationAmount (B56): STORAGE = currentPrice và
+     * hoa hồng kỳ hiện tại; RETURN_SHIPPING = priceAtOrder và commissionRateApplied. Giữ lại để app hiện
+     * đúng phép tính kể cả khi giá món / kỳ ký gửi đổi sau đó. Null với ca mở trước B56.
+     */
+    @Column(name = "base_price", nullable = true, precision = 19, scale = 2)
+    private BigDecimal basePrice;
+
+    @Column(name = "commission_rate", nullable = true, precision = 10, scale = 6)
+    private BigDecimal commissionRate;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "moderator_id", nullable = false)
     private Account moderator;

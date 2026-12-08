@@ -16,9 +16,11 @@ import com.rehome.rehome.entity.auth.Account;
 import com.rehome.rehome.entity.enums.TransactionStatus;
 import com.rehome.rehome.entity.enums.WalletTransactionType;
 import com.rehome.rehome.entity.enums.WalletType;
+import com.rehome.rehome.entity.marketplace.DegradedItemCase;
 import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.PayoutRequest;
 import com.rehome.rehome.entity.marketplace.PlatformFund;
+import com.rehome.rehome.entity.marketplace.Product;
 import com.rehome.rehome.constant.SystemConfigKeys;
 import com.rehome.rehome.entity.marketplace.SystemConfig;
 import com.rehome.rehome.entity.marketplace.Wallet;
@@ -429,6 +431,11 @@ public class WalletServiceImpl implements WalletService {
     }
 
     private WalletTransactionResponse toResponse(WalletTransaction tx) {
+        // Món liên quan: món trong đơn (ORDER_*), hoặc món của ca hàng xuống cấp (DEGRADED_COMPENSATION, B56).
+        DegradedItemCase degradedCase = tx.getRelatedDegradedItemCase();
+        Product product = tx.getRelatedOrderItem() != null ? tx.getRelatedOrderItem().getProduct()
+                : degradedCase != null ? degradedCase.getProduct()
+                : null;
         return WalletTransactionResponse.builder()
                 .id(tx.getId().toString())
                 .transactionNo(tx.getTransactionNo())
@@ -437,7 +444,9 @@ public class WalletServiceImpl implements WalletService {
                 .balanceAfter(tx.getBalanceAfter())
                 .relatedOrderId(tx.getRelatedOrder() != null ? tx.getRelatedOrder().getId().toString() : null)
                 .relatedOrderNo(tx.getRelatedOrder() != null ? tx.getRelatedOrder().getOrderNo() : null)
-                .itemName(tx.getRelatedOrderItem() != null ? tx.getRelatedOrderItem().getProduct().getName() : null)
+                .itemName(product != null ? product.getName() : null)
+                .productId(product != null ? product.getId() : null)
+                .degradedCaseId(degradedCase != null ? degradedCase.getId().toString() : null)
                 .payoutId(tx.getRelatedPayoutRequest() != null
                         ? tx.getRelatedPayoutRequest().getId().toString() : null)
                 .status(tx.getStatus().name())

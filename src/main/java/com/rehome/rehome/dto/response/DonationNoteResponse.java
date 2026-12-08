@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.List;
 
 @Data
 @NoArgsConstructor
@@ -21,5 +22,9 @@ public class DonationNoteResponse {
     private boolean isAnonymous;
 
     private String note;
+
+    /** Rỗng (không null) khi ghi chép không có ảnh. */
+    private List<String> photoUrls;
+
     private Instant createdAt;
 }

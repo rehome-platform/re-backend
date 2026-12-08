@@ -28,6 +28,7 @@ import com.rehome.rehome.exception.AppException;
 import com.rehome.rehome.exception.BadRequestException;
 import com.rehome.rehome.exception.ErrorCode;
 import com.rehome.rehome.repository.DegradedItemCaseRepository;
+import com.rehome.rehome.repository.OrderItemRepository;
 import com.rehome.rehome.repository.ProductRepository;
 import com.rehome.rehome.repository.ReturnRequestPhotoRepository;
 import com.rehome.rehome.service.DegradedCompensationService;
@@ -58,6 +59,7 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
     private final ProductRepository productRepository;
     private final DegradedCompensationService degradedCompensationService;
     private final ReturnRequestPhotoRepository returnRequestPhotoRepository;
+    private final OrderItemRepository orderItemRepository;
     private final SystemConfigReader systemConfigReader;
 
     /**
@@ -123,12 +125,16 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
     private DegradedItemCase createCase(Account moderator, Product product, DegradedItemCaseSource source,
                                         ReturnRequest returnRequest, OrderItem orderItem,
                                         List<String> photos, String notes) {
+        DegradedCompensationCalculator.Breakdown breakdown =
+                DegradedCompensationCalculator.breakdown(source, product, orderItem);
         DegradedItemCase degradedCase = DegradedItemCase.builder()
                 .product(product)
                 .moderator(moderator)
                 .source(source)
                 .returnRequest(returnRequest)
-                .compensationAmount(DegradedCompensationCalculator.compensationAmount(source, product, orderItem))
+                .compensationAmount(breakdown.amount())
+                .basePrice(breakdown.basePrice())
+                .commissionRate(breakdown.commissionRate())
                 .notes(notes.trim())
                 .photos(new java.util.ArrayList<>(photos))
                 .decisionDeadline(Instant.now().plus(Duration.ofDays(decisionDeadlineDays())))
@@ -237,11 +243,14 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
     }
 
     private DegradedItemCaseResponse toResponse(DegradedItemCase degradedCase) {
+        DegradedCompensationCalculator.Breakdown basis = compensationBasis(degradedCase);
         return DegradedItemCaseResponse.builder()
                 .id(degradedCase.getId().toString())
                 .productId(degradedCase.getProduct().getId())
                 .choice(degradedCase.getChoice().name())
                 .compensationAmount(degradedCase.getCompensationAmount())
+                .basePrice(basis == null ? null : basis.basePrice())
+                .commissionRate(basis == null ? null : basis.commissionRate())
                 .paidAmount(degradedCase.getPaidAmount())
                 .decidedAt(degradedCase.getDecidedAt())
                 .build();
@@ -302,6 +311,44 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
                 .toList();
     }
 
+    /**
+     * Giá gốc + hoa hồng đã dùng tính compensationAmount. Ca mở từ B56 có snapshot. Ca cũ hơn thì tính lại
+     * từ dữ liệu hiện có (STORAGE: giá + kỳ hiện tại của món; RETURN_SHIPPING: món trong đơn bị trả) và chỉ
+     * trả về khi ra đúng compensationAmount — giá/kỳ đã đổi thì trả null chứ không hiện một phép tính sai.
+     */
+    private DegradedCompensationCalculator.Breakdown compensationBasis(DegradedItemCase c) {
+        if (c.getBasePrice() != null && c.getCommissionRate() != null) {
+            return new DegradedCompensationCalculator.Breakdown(
+                    c.getBasePrice(), c.getCommissionRate(), c.getCompensationAmount());
+        }
+        DegradedItemCaseSource source = c.resolvedSource();
+        Product product = c.getProduct();
+        OrderItem orderItem = null;
+        if (source == DegradedItemCaseSource.RETURN_SHIPPING) {
+            ReturnRequest returnRequest = c.getReturnRequest();
+            if (returnRequest == null || returnRequest.getOrder() == null) {
+                return null;
+            }
+            orderItem = orderItemRepository.findAllByOrder_Id(returnRequest.getOrder().getId()).stream()
+                    .filter(oi -> oi.getProduct() != null && product.getId().equals(oi.getProduct().getId()))
+                    .findFirst()
+                    .orElse(null);
+            if (orderItem == null || orderItem.getPriceAtOrder() == null
+                    || orderItem.getCommissionRateApplied() == null) {
+                return null;
+            }
+        } else if (product.getConsignmentReceipt() == null || product.getCurrentPrice() == null) {
+            return null;
+        }
+        DegradedCompensationCalculator.Breakdown recomputed =
+                DegradedCompensationCalculator.breakdown(source, product, orderItem);
+        if (recomputed.commissionRate() == null || c.getCompensationAmount() == null
+                || recomputed.amount().compareTo(c.getCompensationAmount()) != 0) {
+            return null;
+        }
+        return recomputed;
+    }
+
     private DegradedItemCaseStatus parseStatus(String status) {
         try {
             return DegradedItemCaseStatus.valueOf(status.trim().toUpperCase(Locale.ROOT));
@@ -323,6 +370,8 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
                         .map(ReturnRequestPhoto::getImageUrl)
                         .toList();
 
+        DegradedCompensationCalculator.Breakdown basis = compensationBasis(c);
+
         return DegradedItemCaseDetailResponse.builder()
                 .id(c.getId().toString())
                 .productId(c.getProduct().getId())
@@ -331,6 +380,8 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
                 .reason(returnRequest == null ? null : returnRequest.getReason())
                 .moderatorNote(c.getNotes() != null || returnRequest == null ? c.getNotes() : returnRequest.getConditionNote())
                 .compensationAmount(c.getCompensationAmount())
+                .basePrice(basis == null ? null : basis.basePrice())
+                .commissionRate(basis == null ? null : basis.commissionRate())
                 .degradedCompensationRate(c.getProduct().getConsignmentReceipt().getDegradedCompensationRate())
                 .paidAmount(c.getPaidAmount())
                 .receivedAt(c.getCreatedAt())

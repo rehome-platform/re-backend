@@ -27,6 +27,7 @@ import com.rehome.rehome.entity.enums.DonationStatus;
 import com.rehome.rehome.entity.enums.NotificationTargetType;
 import com.rehome.rehome.entity.enums.NotificationType;
 import com.rehome.rehome.entity.enums.QueueType;
+import com.rehome.rehome.entity.enums.UploadFolder;
 import com.rehome.rehome.entity.enums.VerificationStatus;
 import com.rehome.rehome.entity.marketplace.Campaign;
 import com.rehome.rehome.entity.marketplace.Donation;
@@ -273,6 +274,29 @@ public class DonationServiceImpl implements DonationService {
         return new ArrayList<>(urls);
     }
 
+    /** Như validatePhotoUrls, thêm điều kiện ảnh phải nằm trong thư mục upload DONATION. */
+    private List<String> validateDonationNotePhotoUrls(List<String> urls) {
+        List<String> validated = validatePhotoUrls(urls);
+        for (String url : validated) {
+            if (!isInUploadFolder(url, UploadFolder.DONATION)) {
+                throw new BadRequestException("URL ảnh quyên góp không hợp lệ.");
+            }
+        }
+        return validated;
+    }
+
+    /** Chỉ gọi sau isUploadUrl(url) == true: URL đã chắc chắn là local hoặc Cloudinary của mình. */
+    private boolean isInUploadFolder(String url, UploadFolder folder) {
+        String folderPrefix = folder.getPath() + "/";
+        String localPrefix = localUploadBaseUrl.endsWith("/") ? localUploadBaseUrl : localUploadBaseUrl + "/";
+        if (url.startsWith(localPrefix)) {
+            return url.substring(localPrefix.length()).startsWith(folderPrefix);
+        }
+        // Cloudinary secure_url: /<cloud>/image/upload/v<version>/<folder>/<uuid>.<ext>
+        String afterUpload = URI.create(url).getPath().substring(("/" + cloudName + "/image/upload/").length());
+        return afterUpload.replaceFirst("^v\\d+/", "").startsWith(folderPrefix);
+    }
+
     private boolean isUploadUrl(String url) {
         if (url == null || url.isBlank() || url.length() > 2048) {
             return false;
@@ -493,7 +517,8 @@ public class DonationServiceImpl implements DonationService {
             requireNotHidden(campaign);
         }
 
-        return saveDonationNote(organization, campaign, request.getDonorName(), anonymous, request.getNote());
+        return saveDonationNote(organization, campaign, request.getDonorName(), anonymous, request.getNote(),
+                new ArrayList<>());
     }
 
     @Override
@@ -501,6 +526,7 @@ public class DonationServiceImpl implements DonationService {
     public DonationNoteResponse createCampaignDonationNote(UUID organizationAccountId, UUID campaignId,
                                                             CreateCampaignDonationNoteRequest request) {
         boolean anonymous = requireDonorNameOrAnonymous(request.getIsAnonymous(), request.getDonorName());
+        List<String> photoUrls = validateDonationNotePhotoUrls(request.getPhotoUrls());
 
         OrganizationProfile organization = organizationProfileRepository.findById(organizationAccountId)
                 .orElseThrow(() -> new AppException(ErrorCode.ORGANIZATION_PROFILE_NOT_FOUND));
@@ -509,7 +535,8 @@ public class DonationServiceImpl implements DonationService {
                 .orElseThrow(() -> new IllegalArgumentException(CAMPAIGN_NOT_FOUND));
         requireNotHidden(campaign);
 
-        return saveDonationNote(organization, campaign, request.getDonorName(), anonymous, request.getNote());
+        return saveDonationNote(organization, campaign, request.getDonorName(), anonymous, request.getNote(),
+                photoUrls);
     }
 
     @Override
@@ -536,7 +563,8 @@ public class DonationServiceImpl implements DonationService {
     }
 
     private DonationNoteResponse saveDonationNote(OrganizationProfile organization, Campaign campaign,
-                                                   String donorName, boolean anonymous, String note) {
+                                                   String donorName, boolean anonymous, String note,
+                                                   List<String> photoUrls) {
         moderation.check(organization.getAccountId(), "DONATION_NOTE", note);
         DonationNote donationNote = DonationNote.builder()
                 .organization(organization)
@@ -544,6 +572,7 @@ public class DonationServiceImpl implements DonationService {
                 .donorName(anonymous ? null : donorName)
                 .isAnonymous(anonymous)
                 .note(note)
+                .photoUrls(photoUrls)
                 .createdAt(Instant.now())
                 .build();
         donationNoteRepository.save(donationNote);
@@ -559,6 +588,9 @@ public class DonationServiceImpl implements DonationService {
                 .donorName(donationNote.getDonorName())
                 .isAnonymous(Boolean.TRUE.equals(donationNote.getIsAnonymous()))
                 .note(donationNote.getNote())
+                // Copy trong transaction: photoUrls là PersistentBag lazy, để nguyên thì Jackson đọc sau khi
+                // Session đóng (open-in-view tắt) → LazyInitializationException, đúng lỗi B54.
+                .photoUrls(donationNote.getPhotoUrls() == null ? List.of() : List.copyOf(donationNote.getPhotoUrls()))
                 .createdAt(donationNote.getCreatedAt())
                 .build();
     }

@@ -26,6 +26,15 @@ public class DegradedItemCaseDetailResponse {
 
     private BigDecimal compensationAmount;
 
+    /**
+     * Hai số đã dùng tính compensationAmount = basePrice − basePrice × commissionRate (B56).
+     * STORAGE: giá bán + hoa hồng kỳ lúc mở ca; RETURN_SHIPPING: priceAtOrder + commissionRateApplied.
+     * Null nếu ca mở trước B56 và không suy ra lại được đúng số tiền.
+     */
+    private BigDecimal basePrice;
+
+    private BigDecimal commissionRate;
+
     private BigDecimal degradedCompensationRate;
 
     private BigDecimal paidAmount;

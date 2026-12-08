@@ -23,16 +23,34 @@ public final class DegradedCompensationCalculator {
     }
 
     /**
+     * Giá gốc + tỷ lệ hoa hồng đã dùng, và tiền đền 100% suy ra từ hai số đó
+     * ({@code amount = basePrice − basePrice × commissionRate}).
+     */
+    public record Breakdown(BigDecimal basePrice, BigDecimal commissionRate, BigDecimal amount) {
+    }
+
+    /**
      * @param orderItem bắt buộc với RETURN_SHIPPING, bỏ qua với STORAGE
      */
     public static BigDecimal compensationAmount(DegradedItemCaseSource source, Product product, OrderItem orderItem) {
+        return breakdown(source, product, orderItem).amount();
+    }
+
+    /**
+     * @param orderItem bắt buộc với RETURN_SHIPPING, bỏ qua với STORAGE
+     */
+    public static Breakdown breakdown(DegradedItemCaseSource source, Product product, OrderItem orderItem) {
         if (source == DegradedItemCaseSource.RETURN_SHIPPING) {
             if (orderItem == null) {
                 throw new IllegalStateException("Ca RETURN_SHIPPING cần món trong đơn để tính tiền đền.");
             }
-            return netOfCommission(orderItem.getPriceAtOrder(), orderItem.getCommissionRateApplied());
+            return breakdownOf(orderItem.getPriceAtOrder(), orderItem.getCommissionRateApplied());
         }
-        return netOfCommission(product.getCurrentPrice(), commissionRateForCurrentTerm(product));
+        return breakdownOf(product.getCurrentPrice(), commissionRateForCurrentTerm(product));
+    }
+
+    private static Breakdown breakdownOf(BigDecimal price, BigDecimal commissionRate) {
+        return new Breakdown(price, commissionRate, netOfCommission(price, commissionRate));
     }
 
     private static BigDecimal netOfCommission(BigDecimal price, BigDecimal commissionRate) {

@@ -1,6 +1,7 @@
 package com.rehome.rehome.serviceImpl;
 
 import com.rehome.rehome.entity.auth.Account;
+import com.rehome.rehome.entity.enums.DegradedItemChoice;
 import com.rehome.rehome.entity.enums.TransactionStatus;
 import com.rehome.rehome.entity.enums.WalletTransactionType;
 import com.rehome.rehome.entity.enums.WalletType;
@@ -48,10 +49,26 @@ public class DegradedCompensationServiceImpl implements DegradedCompensationServ
                 .balanceAfter(wallet.getBalance())
                 .relatedDegradedItemCase(degradedCase)
                 .status(TransactionStatus.SUCCESS)
-                .note("Đền bù hàng xuống cấp - sản phẩm " + degradedCase.getProduct().getId())
+                .note(compensationNote(degradedCase))
                 .build();
         walletTransactionRepository.save(compensationTransaction);
         recordPlatformCounterpart(compensationTransaction);
+    }
+
+    /**
+     * Ghi chú theo phương án của ca (choice đã được gán trước khi gọi payout). Giữ đuôi
+     * " - sản phẩm <mã>" giống nhau ở mọi phương án vì app cũ đang tách mã món từ đó.
+     */
+    static String compensationNote(DegradedItemCase degradedCase) {
+        String suffix = " - sản phẩm " + degradedCase.getProduct().getId();
+        DegradedItemChoice choice = degradedCase.getChoice();
+        if (choice == DegradedItemChoice.PARTIAL_WITH_ITEM_BACK) {
+            return "Đền bù một phần hàng xuống cấp" + suffix;
+        }
+        if (choice == DegradedItemChoice.UNCLAIMED) {
+            return "Đền bù 100% hàng xuống cấp (quá hạn chọn phương án)" + suffix;
+        }
+        return "Đền bù hàng xuống cấp" + suffix;
     }
 
     private void recordPlatformCounterpart(WalletTransaction memberTransaction) {

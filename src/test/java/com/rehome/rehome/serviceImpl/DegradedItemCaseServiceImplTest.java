@@ -72,6 +72,7 @@ class DegradedItemCaseServiceImplTest {
     @Mock DegradedItemCaseRepository degradedItemCaseRepository;
     @Mock ReturnRequestPhotoRepository returnRequestPhotoRepository;
     @Mock ProductRepository productRepository;
+    @Mock com.rehome.rehome.repository.OrderItemRepository orderItemRepository;
     @Mock DegradedCompensationService degradedCompensationService;
     @Mock com.rehome.rehome.service.SystemConfigReader systemConfigReader;
 
@@ -264,6 +265,11 @@ class DegradedItemCaseServiceImplTest {
         assertThat(res.getPhotos()).containsExactlyElementsOf(PHOTOS);
         assertThat(res.getStatus()).isEqualTo("PENDING_DECISION");
         assertThat(res.getSource()).isEqualTo("STORAGE");
+        // B56: snapshot 2 số đã dùng để tính tiền đền
+        assertThat(saved.getBasePrice()).isEqualByComparingTo("300000");
+        assertThat(saved.getCommissionRate()).isEqualByComparingTo("0.15");
+        assertThat(res.getBasePrice()).isEqualByComparingTo("300000");
+        assertThat(res.getCommissionRate()).isEqualByComparingTo("0.15");
 
         // Tạm ẩn khỏi sàn chờ Member quyết định - hàng vẫn nằm trong kho, không phải WITHDRAWN
         assertThat(p.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
@@ -354,6 +360,8 @@ class DegradedItemCaseServiceImplTest {
         assertThat(created.getReturnRequest()).isSameAs(returnRequest);
         // 400000 - 400000 × 0.25 = 300000
         assertThat(created.getCompensationAmount()).isEqualByComparingTo("300000");
+        assertThat(created.getBasePrice()).isEqualByComparingTo("400000");
+        assertThat(created.getCommissionRate()).isEqualByComparingTo("0.25");
         assertThat(created.getNotes()).isEqualTo("Rách khi vận chuyển");
         assertThat(created.getPhotos()).containsExactlyElementsOf(PHOTOS);
         assertThat(product.getStatus()).isEqualTo(ProductStatus.WAREHOUSE);
@@ -649,6 +657,86 @@ class DegradedItemCaseServiceImplTest {
         assertThat(res.getReason()).isNull();
         assertThat(res.getModeratorNote()).isNull();
         verify(returnRequestPhotoRepository, never()).findAllByReturnRequest_IdOrderByIdAsc(any());
+    }
+
+    // ---------------- B56: basePrice + commissionRate đã dùng tính compensationAmount ----------------
+
+    private DegradedItemCaseDetailResponse getMineOf(DegradedItemCase degradedCase) {
+        when(degradedItemCaseRepository.findDetailById(degradedCase.getId())).thenReturn(Optional.of(degradedCase));
+        return service.getMine(degradedCase.getProduct().getMember(), degradedCase.getId());
+    }
+
+    @Test
+    void getMine_snapshot_returnsBasisEvenAfterPriceChanged() {
+        DegradedItemCase degradedCase = caseFor(someMember(), null, null);
+        degradedCase.setBasePrice(new BigDecimal("400000"));
+        degradedCase.setCommissionRate(new BigDecimal("0.10"));
+        degradedCase.getProduct().setCurrentPrice(new BigDecimal("200000")); // giá đổi sau khi mở ca
+
+        DegradedItemCaseDetailResponse res = getMineOf(degradedCase);
+
+        assertThat(res.getBasePrice()).isEqualByComparingTo("400000");
+        assertThat(res.getCommissionRate()).isEqualByComparingTo("0.10");
+        assertThat(res.getCompensationAmount()).isEqualByComparingTo("360000");
+    }
+
+    @Test
+    void getMine_legacyStorageCase_recomputesBasisWhenItStillMatches() {
+        DegradedItemCase degradedCase = caseFor(someMember(), null, null); // ca cũ: không có snapshot
+        degradedCase.getProduct().setCurrentPrice(new BigDecimal("400000"));
+        degradedCase.getProduct().setCurrentTerm((short) 1); // hoa hồng kỳ 1 mặc định 0.10 -> 360000
+
+        DegradedItemCaseDetailResponse res = getMineOf(degradedCase);
+
+        assertThat(res.getBasePrice()).isEqualByComparingTo("400000");
+        assertThat(res.getCommissionRate()).isEqualByComparingTo("0.10");
+    }
+
+    @Test
+    void getMine_legacyStorageCase_priceChanged_returnsNullBasisInsteadOfWrongMath() {
+        DegradedItemCase degradedCase = caseFor(someMember(), null, null);
+        degradedCase.getProduct().setCurrentPrice(new BigDecimal("300000")); // 270000 ≠ 360000
+
+        DegradedItemCaseDetailResponse res = getMineOf(degradedCase);
+
+        assertThat(res.getBasePrice()).isNull();
+        assertThat(res.getCommissionRate()).isNull();
+        assertThat(res.getCompensationAmount()).isEqualByComparingTo("360000");
+    }
+
+    @Test
+    void getMine_legacyReturnShippingCase_usesTheReturnedOrderItem() {
+        com.rehome.rehome.entity.marketplace.Order order =
+                com.rehome.rehome.entity.marketplace.Order.builder().id(UUID.randomUUID()).build();
+        ReturnRequest returnRequest = returnRequestWith("x", "y");
+        returnRequest.setOrder(order);
+        DegradedItemCase degradedCase = caseFor(someMember(), returnRequest, null);
+        degradedCase.getProduct().setCurrentPrice(new BigDecimal("999999")); // không được dùng giá hiện tại
+        Product otherProduct = Product.builder().id("Q7-AT-000001").build();
+        when(orderItemRepository.findAllByOrder_Id(order.getId())).thenReturn(List.of(
+                com.rehome.rehome.entity.marketplace.OrderItem.builder().product(otherProduct)
+                        .priceAtOrder(new BigDecimal("100000")).commissionRateApplied(new BigDecimal("0.10")).build(),
+                com.rehome.rehome.entity.marketplace.OrderItem.builder().product(degradedCase.getProduct())
+                        .priceAtOrder(new BigDecimal("450000")).commissionRateApplied(new BigDecimal("0.20")).build()));
+
+        DegradedItemCaseDetailResponse res = getMineOf(degradedCase);
+
+        // 450000 − 450000 × 0.20 = 360000 = compensationAmount
+        assertThat(res.getBasePrice()).isEqualByComparingTo("450000");
+        assertThat(res.getCommissionRate()).isEqualByComparingTo("0.20");
+    }
+
+    @Test
+    void decide_responseIncludesBasis() {
+        DegradedItemCase c = degradedCase(new BigDecimal("360000"), null);
+        c.setBasePrice(new BigDecimal("400000"));
+        c.setCommissionRate(new BigDecimal("0.10"));
+
+        DegradedItemCaseResponse res = service.decide(seller, caseId, request("PARTIAL_WITH_ITEM_BACK"));
+
+        assertThat(res.getBasePrice()).isEqualByComparingTo("400000");
+        assertThat(res.getCommissionRate()).isEqualByComparingTo("0.10");
+        assertThat(res.getPaidAmount()).isEqualByComparingTo("180000");
     }
 
     @Test

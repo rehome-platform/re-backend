@@ -105,4 +105,23 @@ class DegradedCompensationServiceImplTest {
         assertThat(captor.getValue().getMember()).isEqualTo(seller);
         assertThat(captor.getValue().getBalance()).isEqualByComparingTo("270000");
     }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "FULL_COMPENSATION      | Đền bù hàng xuống cấp - sản phẩm Q7-AK-000845",
+            "PARTIAL_WITH_ITEM_BACK | Đền bù một phần hàng xuống cấp - sản phẩm Q7-AK-000845",
+            "UNCLAIMED              | Đền bù 100% hàng xuống cấp (quá hạn chọn phương án) - sản phẩm Q7-AK-000845"
+    })
+    @DisplayName("B56: ghi chú giao dịch đền bù theo phương án, cả dòng MEMBER và dòng đối ứng PLATFORM")
+    void payout_noteDependsOnChoice(com.rehome.rehome.entity.enums.DegradedItemChoice choice, String expectedNote) {
+        degradedCase.setChoice(choice);
+        when(walletRepository.findByMemberIdForUpdate(seller.getId())).thenReturn(Optional.empty());
+
+        service.payout(degradedCase, new BigDecimal("135000"));
+
+        ArgumentCaptor<WalletTransaction> captor = ArgumentCaptor.forClass(WalletTransaction.class);
+        verify(walletTransactionRepository, times(2)).save(captor.capture());
+        assertThat(captor.getAllValues()).extracting(WalletTransaction::getNote)
+                .containsExactly(expectedNote, expectedNote);
+    }
 }

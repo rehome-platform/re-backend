@@ -203,6 +203,39 @@ class WalletServiceImplTest {
     }
 
     @Test
+    void getTransactions_degradedCompensation_linksProductAndDegradedCase() {
+        com.rehome.rehome.entity.marketplace.Product product = com.rehome.rehome.entity.marketplace.Product.builder()
+                .id("HN-VL-000093").name("Váy liền H&M caro đỏ").build();
+        com.rehome.rehome.entity.marketplace.DegradedItemCase degradedCase =
+                com.rehome.rehome.entity.marketplace.DegradedItemCase.builder()
+                        .id(UUID.randomUUID()).product(product).build();
+        WalletTransaction tx = WalletTransaction.builder()
+                .id(UUID.randomUUID())
+                .transactionNo("WT-2026-000003")
+                .walletType(WalletType.MEMBER)
+                .walletId(wallet.getId())
+                .type(WalletTransactionType.DEGRADED_COMPENSATION)
+                .amount(new BigDecimal("162000"))
+                .relatedDegradedItemCase(degradedCase)
+                .status(TransactionStatus.SUCCESS)
+                .note("Đền bù một phần hàng xuống cấp - sản phẩm HN-VL-000093")
+                .createdAt(Instant.now())
+                .build();
+
+        when(accountRepository.findByEmail(email)).thenReturn(Optional.of(member));
+        when(walletRepository.findByMember_Id(member.getId())).thenReturn(Optional.of(wallet));
+        stubRepositoryPage(new PageImpl<>(List.of(tx)));
+
+        WalletTransactionResponse res =
+                walletService.getTransactions(email, null, null, 0, 20).getContent().get(0);
+
+        assertThat(res.getProductId()).isEqualTo("HN-VL-000093");
+        assertThat(res.getItemName()).isEqualTo("Váy liền H&M caro đỏ");
+        assertThat(res.getDegradedCaseId()).isEqualTo(degradedCase.getId().toString());
+        assertThat(res.getRelatedOrderId()).isNull();
+    }
+
+    @Test
     void getTransactions_itemNameIsNull_whenNoRelatedOrderItem() {
         WalletTransaction tx = WalletTransaction.builder()
                 .id(UUID.randomUUID())
@@ -222,6 +255,8 @@ class WalletServiceImplTest {
         PageResponse<WalletTransactionResponse> result = walletService.getTransactions(email, null, null, 0, 20);
 
         assertThat(result.getContent().get(0).getItemName()).isNull();
+        assertThat(result.getContent().get(0).getProductId()).isNull();
+        assertThat(result.getContent().get(0).getDegradedCaseId()).isNull();
         assertThat(result.getContent().get(0).getRelatedOrderId()).isNull();
     }
 

@@ -17,6 +17,9 @@ public class DegradedItemCaseResponse {
     private String productId;
     private String choice;
     private BigDecimal compensationAmount;
+    /** Giá gốc + tỷ lệ hoa hồng đã dùng tính compensationAmount (null nếu ca cũ không suy ra được). */
+    private BigDecimal basePrice;
+    private BigDecimal commissionRate;
     private BigDecimal paidAmount;
     private Instant decidedAt;
 }

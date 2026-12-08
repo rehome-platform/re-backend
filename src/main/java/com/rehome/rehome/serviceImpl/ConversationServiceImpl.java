@@ -462,7 +462,7 @@ public class ConversationServiceImpl implements ConversationService {
                 .senderId(message.getSenderAccount().getId().toString())
                 .content(message.getContent())
                 .originalContent(message.getOriginalContent())
-                .imageUrls(message.getImageUrls() == null ? List.of() : message.getImageUrls())
+                .imageUrls(message.getImageUrls() == null ? List.of() : List.copyOf(message.getImageUrls()))
                 .createdAt(message.getSentAt())
                 .isMine(message.getSenderAccount().getId().equals(viewerId))
                 .build();

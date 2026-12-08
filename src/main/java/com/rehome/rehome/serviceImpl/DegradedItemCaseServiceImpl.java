@@ -313,7 +313,9 @@ public class DegradedItemCaseServiceImpl implements DegradedItemCaseService {
     private DegradedItemCaseDetailResponse toDetailResponse(DegradedItemCase c) {
         ReturnRequest returnRequest = c.getReturnRequest();
 
-        List<String> photos = returnRequest == null || !c.getPhotos().isEmpty() ? c.getPhotos()
+        // Copy ra List thường: c.getPhotos() là PersistentBag lazy, để nguyên thì Jackson đọc nó sau khi
+        // transaction đã đóng (open-in-view tắt) → LazyInitializationException.
+        List<String> photos = returnRequest == null || !c.getPhotos().isEmpty() ? List.copyOf(c.getPhotos())
                 : returnRequestPhotoRepository
                         .findAllByReturnRequest_IdOrderByIdAsc(returnRequest.getId()).stream()
                         // Chỉ ảnh bằng chứng kiểm hàng của Moderator, không gộp ảnh người mua gửi.

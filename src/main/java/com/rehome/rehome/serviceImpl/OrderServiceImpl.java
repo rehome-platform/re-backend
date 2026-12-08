@@ -738,7 +738,7 @@ public class OrderServiceImpl implements OrderService {
                 .addressChangedAt(order.getAddressChangedAt())
                 .completedAt(order.getCompletedAt())
                 .ratingComment(order.getRatingComment())
-                .ratingImageUrls(order.getRatingImageUrls())
+                .ratingImageUrls(order.getRatingImageUrls() == null ? List.of() : List.copyOf(order.getRatingImageUrls()))
                 .scannedProductIds(scannedProductIds)
                 .scannedCount(scannedCount)
                 .totalCount(totalCount)

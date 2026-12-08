@@ -92,6 +92,7 @@ import java.time.Instant;
 import java.time.Year;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -758,6 +759,33 @@ class OrderServiceImplTest {
         OrderDetailResponse result = orderService.getOrderDetail("admin@example.com", orderId);
 
         assertThat(result.getId()).isEqualTo(orderId.toString());
+    }
+
+    // B54: order.getRatingImageUrls() là PersistentBag lazy. Trả nguyên nó ra DTO thì Jackson đọc sau khi
+    // transaction đã đóng (open-in-view tắt) → LazyInitializationException với mọi đơn. Phải copy trong service.
+    @Test
+    void getOrderDetail_copiesLazyImageCollections_insteadOfReturningEntityLists() {
+        UUID orderId = UUID.randomUUID();
+        List<String> ratingImages = new ArrayList<>(List.of("rating-1.jpg", "rating-2.jpg"));
+        List<String> packingPhotos = new ArrayList<>(List.of("packing-1.jpg"));
+        Order order = Order.builder().id(orderId).buyer(member).warehouse(warehouse1)
+                .paymentMethod(OrderPaymentMethod.WALLET)
+                .ratingImageUrls(ratingImages)
+                .packingPhotoUrls(packingPhotos)
+                .build();
+
+        when(accountRepository.findByEmail(email)).thenReturn(Optional.of(member));
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(orderId)).thenReturn(List.of());
+        when(productPhotoRepository.findByProduct_IdInOrderByIdAsc(any())).thenReturn(List.of());
+        when(paymentRepository.findByOrder_Id(orderId)).thenReturn(Optional.empty());
+
+        OrderDetailResponse result = orderService.getOrderDetail(email, orderId);
+
+        assertThat(result.getRatingImageUrls()).containsExactly("rating-1.jpg", "rating-2.jpg")
+                .isNotSameAs(ratingImages);
+        assertThat(result.getPackingPhotoUrls()).containsExactly("packing-1.jpg")
+                .isNotSameAs(packingPhotos);
     }
 
     @Test

@@ -1132,6 +1132,62 @@ class CommunityPostServiceImplTest {
     }
 
     @Test
+    void createPost_notificationBody_isOneLineAndCutAtWordBoundaryWithEllipsis() {
+        UUID orgId = UUID.randomUUID();
+        stubVerifiedOrganization(orgId);
+        stubPostSaveAssignsId();
+
+        service.createPost(orgId, new CreatePostRequest(
+                "Chương trình quyên góp áo ấm mùa đông sẽ kéo dài đến hết ngày 19/12/2026\n\n"
+                        + "Chiến dịch năm nay hướng tới 500 em nhỏ vùng cao.", null, null));
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(notificationService).notifyFollowers(eq(orgId), eq(NotificationType.FOLLOWED_ORG_POST),
+                any(), body.capture(), eq(NotificationTargetType.POST), any());
+        assertThat(body.getValue())
+                // " · Chiến" would push it past 80, and the dangling " ·" is dropped before "…"
+                .isEqualTo("Chương trình quyên góp áo ấm mùa đông sẽ kéo dài đến hết ngày 19/12/2026…")
+                .hasSizeLessThanOrEqualTo(80)
+                .doesNotContain("\n");
+    }
+
+    @Test
+    void notificationPreview_shortContent_isFlattenedButNotCut() {
+        assertThat(CommunityPostServiceImpl.notificationPreview("  Dòng 1\r\n\r\n  Dòng   2\nDòng 3  ", 80))
+                .isEqualTo("Dòng 1 · Dòng 2 · Dòng 3");
+        assertThat(CommunityPostServiceImpl.notificationPreview(null, 80)).isNull();
+    }
+
+    @Test
+    void notificationPreview_exactlyMaxLength_isReturnedAsIs() {
+        String content = "a".repeat(80);
+        assertThat(CommunityPostServiceImpl.notificationPreview(content, 80)).isEqualTo(content);
+    }
+
+    @Test
+    void notificationPreview_cutNeverEndsOnSeparatorOrPunctuation() {
+        // budget (79) falls right after "·" → the dangling " ·" must not be kept before "…"
+        String content = "x".repeat(76) + "\n\nkết thúc";
+        assertThat(CommunityPostServiceImpl.notificationPreview(content, 80))
+                .isEqualTo("x".repeat(76) + "…");
+    }
+
+    @Test
+    void notificationPreview_singleLongWord_isHardCut() {
+        String url = "https://rehome.vn/" + "a".repeat(200);
+        String preview = CommunityPostServiceImpl.notificationPreview("Xem: " + url, 80);
+        assertThat(preview).hasSize(80).endsWith("…").startsWith("Xem: https://rehome.vn/");
+    }
+
+    @Test
+    void notificationPreview_doesNotSplitSurrogatePair() {
+        String content = "a".repeat(78) + "😀" + " tail";
+        String preview = CommunityPostServiceImpl.notificationPreview(content, 80);
+        assertThat(preview).isEqualTo("a".repeat(78) + "…");
+        assertThat(Character.isHighSurrogate(preview.charAt(preview.length() - 2))).isFalse();
+    }
+
+    @Test
     void createPost_withoutPhotos_savesNoPhotoRows() {
         UUID orgId = UUID.randomUUID();
         stubVerifiedOrganization(orgId);

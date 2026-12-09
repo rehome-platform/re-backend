@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
@@ -438,7 +439,7 @@ public class CommunityPostServiceImpl implements CommunityPostService {
         if (post.getStatus() == ContentStatus.VISIBLE) {
             notificationService.notifyFollowers(organizationAccountId, NotificationType.FOLLOWED_ORG_POST,
                     organization.getDisplayName() + " có bài viết mới",
-                    truncate(request.getContent(), POST_NOTIFICATION_BODY_LENGTH),
+                    notificationPreview(request.getContent(), POST_NOTIFICATION_BODY_LENGTH),
                     NotificationTargetType.POST, post.getId());
         }
 
@@ -510,11 +511,44 @@ public class CommunityPostServiceImpl implements CommunityPostService {
         }
     }
 
-    private String truncate(String content, int maxLength) {
-        if (content == null || content.length() <= maxLength) {
-            return content;
+    private static final Pattern LINE_BREAKS = Pattern.compile("\\s*\\R\\s*");
+    private static final Pattern HORIZONTAL_SPACES = Pattern.compile("\\h+");
+    private static final Pattern TRAILING_SEPARATORS = Pattern.compile("[\\s·,;:\\-–—]+$");
+    private static final String ELLIPSIS = "…";
+
+    /**
+     * One-line preview of a post for the FOLLOWED_ORG_POST notification body (in-app list, web, push).
+     * Line breaks (and the blank lines between paragraphs) become " · ", runs of spaces collapse to one,
+     * and text longer than {@code maxLength} is cut back to the last word boundary and ends with "…".
+     * The result, ellipsis included, never exceeds {@code maxLength} chars and never splits a surrogate pair.
+     */
+    static String notificationPreview(String content, int maxLength) {
+        if (content == null) {
+            return null;
         }
-        return content.substring(0, maxLength);
+        String flat = HORIZONTAL_SPACES.matcher(LINE_BREAKS.matcher(content.strip()).replaceAll(" · "))
+                .replaceAll(" ");
+        if (flat.length() <= maxLength) {
+            return flat;
+        }
+
+        int budget = maxLength - ELLIPSIS.length();
+        if (Character.isHighSurrogate(flat.charAt(budget - 1))) {
+            budget--;
+        }
+        int cut = budget;
+        if (flat.charAt(budget) != ' ') {
+            int lastSpace = flat.lastIndexOf(' ', budget - 1);
+            // A single very long "word" (e.g. a URL) would leave almost nothing: hard-cut it instead.
+            if (lastSpace >= budget / 2) {
+                cut = lastSpace;
+            }
+        }
+        String head = TRAILING_SEPARATORS.matcher(flat.substring(0, cut)).replaceAll("");
+        if (head.isEmpty()) {
+            head = flat.substring(0, budget);
+        }
+        return head + ELLIPSIS;
     }
 
     private List<CommunityPostPhoto> toPhotoEntities(CommunityPost post, List<String> photoUrls) {

@@ -42,6 +42,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
@@ -1387,6 +1389,47 @@ class ProductServiceImplTest {
 
         verify(productMapper).toMyProductDetail(
                 eq(p), any(), any(), any(), eq(withdrawal), eq(degradedCase), anyList(), anyList());
+        // Đã có ca mở thì không cần tra ca mới nhất
+        verify(degradedItemCaseRepository, never()).findFirstByProduct_IdOrderByCreatedAtDesc(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ProductStatus.class, names = {"PLATFORM_OWNED", "WITHDRAWN", "UNCLAIMED"})
+    @DisplayName("getMyProduct: không còn ca mở -> trả ca hàng hỏng mới nhất (đã quyết định) cho món đã kết thúc")
+    void getMyProduct_fallsBackToLatestDecidedCase_whenNoOpenCase(ProductStatus status) {
+        Product p = ownedProduct(status, (short) 1, Instant.now());
+        DegradedItemCase decided = DegradedItemCase.builder()
+                .id(UUID.randomUUID())
+                .product(p)
+                .choice(DegradedItemChoice.FULL_COMPENSATION)
+                .paidAmount(new BigDecimal("400000"))
+                .decidedAt(Instant.parse("2026-11-20T03:00:00Z"))
+                .build();
+
+        when(productRepository.findById("Q7-AK-000845")).thenReturn(Optional.of(p));
+        when(degradedItemCaseRepository.findOpenByProductIds(List.of("Q7-AK-000845"))).thenReturn(List.of());
+        when(degradedItemCaseRepository.findFirstByProduct_IdOrderByCreatedAtDesc("Q7-AK-000845"))
+                .thenReturn(Optional.of(decided));
+
+        service.getMyProduct(owner.getId(), "Q7-AK-000845");
+
+        verify(productMapper).toMyProductDetail(
+                eq(p), any(), any(), any(), any(), eq(decided), anyList(), anyList());
+    }
+
+    @Test
+    @DisplayName("getMyProduct: món đang bán không có ca mở -> không tra ca cũ, degradedCase null")
+    void getMyProduct_noFallback_forActiveProduct() {
+        Product p = ownedProduct(ProductStatus.ON_SALE, (short) 1, Instant.now());
+
+        when(productRepository.findById("Q7-AK-000845")).thenReturn(Optional.of(p));
+        when(degradedItemCaseRepository.findOpenByProductIds(List.of("Q7-AK-000845"))).thenReturn(List.of());
+
+        service.getMyProduct(owner.getId(), "Q7-AK-000845");
+
+        verify(degradedItemCaseRepository, never()).findFirstByProduct_IdOrderByCreatedAtDesc(any());
+        verify(productMapper).toMyProductDetail(
+                eq(p), any(), any(), any(), any(), isNull(), anyList(), anyList());
     }
 
     /** Món đủ brand/kho/biên nhận để chạy được ProductMapper thật (không mock). */

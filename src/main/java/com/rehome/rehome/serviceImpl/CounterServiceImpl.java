@@ -127,6 +127,15 @@ public class CounterServiceImpl implements CounterService {
         }
     }
 
+    /**
+     * Phí rút hàng đã xong: miễn phí (null / 0) hoặc Member đã trả. Dùng chung cho điều kiện bàn giao
+     * và cờ feePaid trả về Quầy tiếp nhận, để UI không báo "Chưa đóng phí" khi bàn giao được.
+     */
+    private static boolean isWithdrawalFeeSettled(ItemWithdrawalRequest withdrawal) {
+        return withdrawal.getFeeCharged() == null || withdrawal.getFeeCharged().signum() <= 0
+                || withdrawal.getFeePaidAt() != null;
+    }
+
     private void handoverItemWithdrawal(Account moderator, UUID accountId, UUID refId) {
         ItemWithdrawalRequest withdrawal = itemWithdrawalRequestRepository.findById(refId)
                 .filter(r -> r.getMember().getId().equals(accountId))
@@ -134,8 +143,7 @@ public class CounterServiceImpl implements CounterService {
                 .orElseThrow(() -> new AppException(ErrorCode.COUNTER_RECORD_NOT_FOUND));
 
         requireHandoverWarehouse(moderator, withdrawal.getProduct().getWarehouse());
-        if (withdrawal.getFeeCharged() != null && withdrawal.getFeeCharged().signum() > 0
-                && withdrawal.getFeePaidAt() == null) {
+        if (!isWithdrawalFeeSettled(withdrawal)) {
             throw new AppException(ErrorCode.WITHDRAWAL_FEE_NOT_PAID);
         }
 
@@ -415,6 +423,8 @@ public class CounterServiceImpl implements CounterService {
                         .productId(w.getProduct().getId())
                         .productName(w.getProduct().getName())
                         .feeCharged(w.getFeeCharged())
+                        .feePaid(isWithdrawalFeeSettled(w))
+                        .feePaidAt(w.getFeePaidAt())
                         .pickupDeadline(w.getPickupDeadline())
                         .build())
                 .toList();

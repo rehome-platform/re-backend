@@ -728,6 +728,39 @@ class CounterServiceImplTest {
         assertThat(r.getCreatedAt()).isEqualTo(now);
     }
 
+    @Test
+    @DisplayName("getTasks: pendingWithdrawals trả feePaid/feePaidAt — đã trả phí, chưa trả phí, miễn phí")
+    void getTasks_pendingWithdrawals_exposeFeePaymentStatus() {
+        Instant paidAt = Instant.parse("2026-12-09T02:30:00Z");
+        Product product = Product.builder().id("Q7-AK-000845").name("Áo khoác denim").member(member)
+                .status(ProductStatus.WITHDRAWN).build();
+        ItemWithdrawalRequest paid = ItemWithdrawalRequest.builder().id(UUID.randomUUID())
+                .product(product).member(member).feeCharged(new BigDecimal("30000")).feePaidAt(paidAt).build();
+        ItemWithdrawalRequest unpaid = ItemWithdrawalRequest.builder().id(UUID.randomUUID())
+                .product(product).member(member).feeCharged(new BigDecimal("30000")).build();
+        ItemWithdrawalRequest free = ItemWithdrawalRequest.builder().id(UUID.randomUUID())
+                .product(product).member(member).feeCharged(BigDecimal.ZERO).build();
+
+        when(memberProfileRepository.existsById(memberId)).thenReturn(true);
+        when(itemWithdrawalRequestRepository.findByMember_IdAndProduct_Warehouse_IdAndStatusOrderByCreatedAtAsc(
+                memberId, warehouseId, ItemWithdrawalStatus.PENDING_PICKUP)).thenReturn(List.of(paid, unpaid, free));
+
+        List<MemberTasksResponse.PendingWithdrawalItem> items =
+                service.getTasks(moderatorWithWarehouse, memberId).getPendingWithdrawals();
+
+        assertThat(items).extracting(MemberTasksResponse.PendingWithdrawalItem::getId)
+                .containsExactly(paid.getId(), unpaid.getId(), free.getId());
+        // Đã trả phí: mở khóa bàn giao, có thời điểm trả
+        assertThat(items.get(0).getFeePaid()).isTrue();
+        assertThat(items.get(0).getFeePaidAt()).isEqualTo(paidAt);
+        // Có phí mà chưa trả: vẫn khóa bàn giao
+        assertThat(items.get(1).getFeePaid()).isFalse();
+        assertThat(items.get(1).getFeePaidAt()).isNull();
+        // Miễn phí: coi như đã xong, dù không có feePaidAt
+        assertThat(items.get(2).getFeePaid()).isTrue();
+        assertThat(items.get(2).getFeePaidAt()).isNull();
+    }
+
     // ---------------------------------------------------------------- confirmIdentity
 
     @Test

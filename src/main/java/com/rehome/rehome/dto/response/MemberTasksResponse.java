@@ -73,6 +73,9 @@ public class MemberTasksResponse {
         private String productId;
         private String productName;
         private BigDecimal feeCharged;
+        /** true khi không có phí hoặc Member đã trả phí — cùng điều kiện mở khóa bàn giao ở quầy. */
+        private Boolean feePaid;
+        private Instant feePaidAt;
         private Instant pickupDeadline;
     }
 

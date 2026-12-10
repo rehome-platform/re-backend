@@ -60,6 +60,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -73,6 +74,10 @@ public class ProductServiceImpl implements ProductService {
 
     private static final List<ItemWithdrawalStatus> ACTIVE_WITHDRAWAL_STATUSES =
             List.of(ItemWithdrawalStatus.PENDING_APPROVAL, ItemWithdrawalStatus.PENDING_PICKUP);
+
+    /** Trạng thái cuối mà một ca hàng hỏng đã quyết định có thể để lại món (chi tiết vẫn trả ca). */
+    private static final List<ProductStatus> DEGRADED_CASE_CLOSED_STATUSES =
+            List.of(ProductStatus.PLATFORM_OWNED, ProductStatus.WITHDRAWN, ProductStatus.UNCLAIMED);
 
     private final ProductRepository productRepository;
     private final ProductPhotoRepository productPhotoRepository;
@@ -325,9 +330,16 @@ public class ProductServiceImpl implements ProductService {
                 .findByProductIdsAndStatusIn(List.of(id), ACTIVE_WITHDRAWAL_STATUSES).stream()
                 .findFirst().orElse(null);
 
+        // Chi tiết: không còn ca mở thì vẫn trả ca mới nhất cho món đã kết thúc vì hàng hỏng
+        // (PLATFORM_OWNED sau FULL_COMPENSATION, WITHDRAWN sau khi lấy lại, UNCLAIMED), để app
+        // hiện được số tiền đã đền và ngày quyết định. Danh sách /products/mine giữ nguyên ca mở.
         DegradedItemCase degradedCase = degradedItemCaseRepository
                 .findOpenByProductIds(List.of(id)).stream()
-                .findFirst().orElse(null);
+                .findFirst()
+                .or(() -> DEGRADED_CASE_CLOSED_STATUSES.contains(product.getStatus())
+                        ? degradedItemCaseRepository.findFirstByProduct_IdOrderByCreatedAtDesc(id)
+                        : Optional.empty())
+                .orElse(null);
 
         MyProductResponse response = productMapper.toMyProductDetail(
                 product, photo, decision, orderItem, withdrawal, degradedCase,

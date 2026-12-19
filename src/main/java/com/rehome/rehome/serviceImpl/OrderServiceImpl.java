@@ -5,6 +5,7 @@ import com.rehome.rehome.util.NotificationFormatting;
 import com.rehome.rehome.entity.enums.NotificationType;
 
 import com.rehome.rehome.client.GhnApi;
+import com.rehome.rehome.client.GhnLegacyAddressFallback;
 import com.rehome.rehome.component.VoucherCalculator;
 import com.rehome.rehome.client.GhnShippingFeeCalculator;
 import com.rehome.rehome.client.ShippingFeeMemo;
@@ -163,6 +164,7 @@ public class OrderServiceImpl implements OrderService {
     private final QueueService queueService;
     private final QueueItemRepository queueItemRepository;
     private final GhnApi ghnApi;
+    private final GhnLegacyAddressFallback ghnLegacyAddressFallback;
     private final GhnShippingFeeCalculator ghnShippingFeeCalculator;
     private final SystemConfigReader systemConfigReader;
     private final MemberVoucherRepository memberVoucherRepository;
@@ -1497,7 +1499,9 @@ public class OrderServiceImpl implements OrderService {
 
         GhnCreateOrderResponse ghnResponse;
         try {
-            ghnResponse = ghnApi.createOrder(ghnToken, ghnShopId, ghnRequest);
+            ghnResponse = ghnLegacyAddressFallback != null
+                    ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, ghnRequest)
+                    : ghnApi.createOrder(ghnToken, ghnShopId, ghnRequest);
         } catch (Exception ex) {
             log.error(">>>> Loi goi GHN tao van don cho orderNo={}: {}", order.getOrderNo(), ex.getMessage());
             logGhnAddressBlocks(order, ghnRequest);

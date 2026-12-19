@@ -7,6 +7,7 @@ import com.rehome.rehome.entity.marketplace.Warehouse;
 import com.rehome.rehome.service.AddressUnitService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -22,6 +23,9 @@ public class GhnShippingFeeCalculator {
 
     private final GhnApi ghnApi;
     private final AddressUnitService addressUnitService;
+
+    @Autowired(required = false)
+    private GhnLegacyAddressFallback ghnLegacyAddressFallback;
 
     @Value("${ghn.token}")
     private String ghnToken;
@@ -85,7 +89,8 @@ public class GhnShippingFeeCalculator {
                     .serviceTypeId(2)
                     .build();
 
-            GhnCalculateFeeResponse response = ghnApi.calculateFee(ghnToken, ghnShopId, feeRequest);
+            GhnCalculateFeeResponse response = callFeeWithLegacyFallback(
+                    feeRequest, fromWarehouse, toProvinceName, toWardName);
 
             if (response != null && response.getData() != null && response.getData().getTotal() != null) {
                 return BigDecimal.valueOf(response.getData().getTotal());
@@ -97,6 +102,40 @@ public class GhnShippingFeeCalculator {
                     fromWarehouse.getId(), ex.getMessage());
         }
         return fallbackFee;
+    }
+
+    private GhnCalculateFeeResponse callFeeWithLegacyFallback(
+            GhnCalculateFeeRequest feeRequest, Warehouse fromWarehouse, String toProvinceName, String toWardName) {
+        try {
+            return ghnApi.calculateFee(ghnToken, ghnShopId, feeRequest);
+        } catch (RuntimeException ex) {
+            if (ghnLegacyAddressFallback == null || !GhnLegacyAddressFallback.isLegacyFeeRetryableError(ex)) {
+                throw ex;
+            }
+            GhnLegacyAddressFallback.LegacyAddress legacyFrom = ghnLegacyAddressFallback.resolveLegacyAddress(
+                    fromWarehouse.getProvinceName(), fromWarehouse.getWardName(), ghnToken, ghnShopId);
+            GhnLegacyAddressFallback.LegacyAddress legacyTo = ghnLegacyAddressFallback.resolveLegacyAddress(
+                    toProvinceName, toWardName, ghnToken, ghnShopId);
+            if (legacyFrom == null || legacyFrom.districtId() == null || !StringUtils.hasText(legacyFrom.wardCode())
+                    || legacyTo == null || legacyTo.districtId() == null || !StringUtils.hasText(legacyTo.wardCode())) {
+                throw ex;
+            }
+            log.warn(">>>> GHN tinh phi he 2 cap loi ({}), thu lai bang ma 3 cap: from=({},{}) to=({},{})",
+                    ex.getMessage(), legacyFrom.districtId(), legacyFrom.wardCode(),
+                    legacyTo.districtId(), legacyTo.wardCode());
+            GhnCalculateFeeRequest legacyFeeRequest = GhnCalculateFeeRequest.builder()
+                    .fromDistrictId(legacyFrom.districtId())
+                    .fromWardCode(legacyFrom.wardCode())
+                    .toDistrictId(legacyTo.districtId())
+                    .toWardCode(legacyTo.wardCode())
+                    .weight(defaultPackageWeightGrams)
+                    .length(defaultPackageLengthCm)
+                    .width(defaultPackageWidthCm)
+                    .height(defaultPackageHeightCm)
+                    .serviceTypeId(2)
+                    .build();
+            return ghnApi.calculateFee(ghnToken, ghnShopId, legacyFeeRequest);
+        }
     }
 
     private int resolveWardId(String storedWardCode, String provinceName, String wardName) {

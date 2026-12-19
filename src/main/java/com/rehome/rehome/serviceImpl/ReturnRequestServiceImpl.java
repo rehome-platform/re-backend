@@ -8,6 +8,7 @@ import com.rehome.rehome.entity.enums.NotificationTargetType;
 import com.rehome.rehome.component.AuditLogger;
 import com.rehome.rehome.entity.enums.WarehouseAuditGroup;
 import com.rehome.rehome.client.GhnApi;
+import com.rehome.rehome.client.GhnLegacyAddressFallback;
 import com.rehome.rehome.client.GhnShippingFeeCalculator;
 import com.rehome.rehome.dto.request.CreateReturnRequestRequest;
 import com.rehome.rehome.dto.request.GhnCreateOrderRequest;
@@ -119,6 +120,7 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
     private final OrderService orderService;
     private final QueueService queueService;
     private final GhnApi ghnApi;
+    private final GhnLegacyAddressFallback ghnLegacyAddressFallback;
     private final GhnShippingFeeCalculator ghnShippingFeeCalculator;
     private final SystemConfigReader systemConfigReader;
 
@@ -306,7 +308,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
         GhnCreateOrderRequest shipment = buildReturnShipmentRequest(returnRequest, items);
         GhnCreateOrderResponse ghnResponse = null;
         try {
-            ghnResponse = ghnApi.createOrder(ghnToken, ghnShopId, shipment);
+            ghnResponse = ghnLegacyAddressFallback != null
+                    ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, shipment)
+                    : ghnApi.createOrder(ghnToken, ghnShopId, shipment);
         } catch (Exception ex) {
             if (!ghnFallbackOnError) {
                 throw new GhnException("GHN_ERROR: cannot create return shipment.");

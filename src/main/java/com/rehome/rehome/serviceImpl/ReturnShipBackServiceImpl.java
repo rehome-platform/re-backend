@@ -1,6 +1,7 @@
 package com.rehome.rehome.serviceImpl;
 
 import com.rehome.rehome.client.GhnApi;
+import com.rehome.rehome.client.GhnLegacyAddressFallback;
 import com.rehome.rehome.client.VnPayApi;
 import com.rehome.rehome.component.AuditLogger;
 import com.rehome.rehome.component.BusinessNotifications;
@@ -94,6 +95,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
     private final PlatformFundRepository platformFundRepository;
     private final VnPayApi vnPayApi;
     private final GhnApi ghnApi;
+    private final GhnLegacyAddressFallback ghnLegacyAddressFallback;
     private final QueueService queueService;
     private final ReturnRequestService returnRequestService;
     private final SystemConfigReader systemConfigReader;
@@ -474,7 +476,9 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
 
         GhnCreateOrderResponse ghnResponse;
         try {
-            ghnResponse = ghnApi.createOrder(ghnToken, ghnShopId, shipment);
+            ghnResponse = ghnLegacyAddressFallback != null
+                    ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, shipment)
+                    : ghnApi.createOrder(ghnToken, ghnShopId, shipment);
         } catch (Exception ex) {
             log.warn(">>>> Loi goi GHN tao van don gui lai hang tra {}: {}", returnRequestId, ex.getMessage());
             throw new GhnException("GHN_ERROR: không thể tạo vận đơn gửi lại hàng trả.");

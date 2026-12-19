@@ -8,6 +8,7 @@ import com.rehome.rehome.entity.enums.*;
 import com.rehome.rehome.entity.marketplace.*;
 import com.rehome.rehome.exception.*;
 import com.rehome.rehome.repository.*;
+import com.rehome.rehome.util.GhnWaybillSupport;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -28,18 +29,21 @@ public class ReturnShipmentService {
     @Value("${ghn.token}") private String token;
     @Value("${ghn.shop-id}") private String shopId;
     @Value("${ghn.base-url}") private String baseUrl;
+    @Value("${app.demo.ghn-simulator-enabled:false}") private boolean ghnDemoFallbackEnabled;
+    @Value("${app.jwt.secret:rehome-waybill-secret}") private String jwtSecret;
     @Transactional(readOnly = true)
     public ShipmentLabelResponse label(Account moderator, UUID id, boolean reshipment, String size) {
         ReturnRequest request = returns.findById(id)
                 .orElseThrow(() -> new AppException(ErrorCode.RETURN_REQUEST_NOT_FOUND));
         requireWarehouse(moderator, request);
-        if (!reshipment && Boolean.TRUE.equals(request.getGhnFallbackUsed())) {
+        if (!reshipment && Boolean.TRUE.equals(request.getGhnFallbackUsed()) && !ghnDemoFallbackEnabled) {
             throw new ConflictException("Vận đơn mô phỏng không có nhãn GHN để in.", "GHN_FALLBACK_LABEL_UNAVAILABLE");
         }
         String code = reshipment ? request.getShipBackTrackingCode() : request.getGhnReturnTrackingCode();
-        if (!StringUtils.hasText(code) || code.startsWith("LOCAL-")) {
+        if (!StringUtils.hasText(code)) {
             throw new ConflictException("Chưa có vận đơn thật cho chiều vận chuyển này.", "SHIPMENT_NOT_CREATED");
         }
+        code = code.trim();
         String normalized = size == null ? "A5" : size.strip().toUpperCase(Locale.ROOT);
         String printPath = switch (normalized) {
             case "A5" -> "printA5";
@@ -47,18 +51,34 @@ public class ReturnShipmentService {
             case "52X70" -> "print52x70";
             default -> throw new BadRequestException("Khổ giấy không hợp lệ (A5, 80x80, 52x70).");
         };
-        GhnGenTokenResponse response;
+        String responseSize = normalized.equals("A5") ? "A5" : normalized.toLowerCase(Locale.ROOT);
+        if (GhnWaybillSupport.isFallbackTrackingCode(code)) {
+            if (!ghnDemoFallbackEnabled) {
+                throw new ConflictException("Chưa có vận đơn thật cho chiều vận chuyển này.", "SHIPMENT_NOT_CREATED");
+            }
+            return ShipmentLabelResponse.builder().id(id.toString()).ghnTrackingCode(code)
+                    .size(responseSize)
+                    .printUrl(GhnWaybillSupport.buildReturnPrintUrl(id, reshipment, code, printPath, jwtSecret)).build();
+        }
+        GhnGenTokenResponse response = null;
         try {
             response = ghn.genPrintToken(token, shopId, GhnGenTokenRequest.builder().orderCodes(List.of(code)).build());
         } catch (RuntimeException e) {
-            throw new GhnException("GHN_ERROR: không thể lấy nhãn vận đơn, vui lòng thử lại.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể lấy nhãn vận đơn, vui lòng thử lại.");
+            }
         }
         if (response == null || response.getData() == null || !StringUtils.hasText(response.getData().getToken())) {
+            if (ghnDemoFallbackEnabled) {
+                return ShipmentLabelResponse.builder().id(id.toString()).ghnTrackingCode(code)
+                        .size(responseSize)
+                        .printUrl(GhnWaybillSupport.buildReturnPrintUrl(id, reshipment, code, printPath, jwtSecret)).build();
+            }
             throw new GhnException("GHN_ERROR: không nhận được token in nhãn.");
         }
         String host = baseUrl.replaceAll("/shiip/public-api/?$", "");
         return ShipmentLabelResponse.builder().id(id.toString()).ghnTrackingCode(code)
-                .size(normalized.equals("A5") ? "A5" : normalized.toLowerCase(Locale.ROOT))
+                .size(responseSize)
                 .printUrl(host + "/a5/public-api/" + printPath + "?token="
                         + URLEncoder.encode(response.getData().getToken(), StandardCharsets.UTF_8)).build();
     }

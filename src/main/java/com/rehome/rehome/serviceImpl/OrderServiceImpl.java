@@ -94,6 +94,7 @@ import com.rehome.rehome.repository.WalletRepository;
 import com.rehome.rehome.repository.WalletTransactionRepository;
 import com.rehome.rehome.service.OrderService;
 import com.rehome.rehome.util.CloudinaryImageUrls;
+import com.rehome.rehome.util.GhnWaybillSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -195,6 +196,12 @@ public class OrderServiceImpl implements OrderService {
 
     @Value("${ghn.default-package.height-cm}")
     private int defaultPackageHeightCm;
+
+    @Value("${app.demo.ghn-simulator-enabled:false}")
+    private boolean ghnDemoFallbackEnabled;
+
+    @Value("${app.jwt.secret:rehome-waybill-secret}")
+    private String jwtSecret;
 
     @Override
     @Transactional
@@ -1497,7 +1504,7 @@ public class OrderServiceImpl implements OrderService {
 
         GhnCreateOrderRequest ghnRequest = buildGhnCreateOrderRequest(order, items);
 
-        GhnCreateOrderResponse ghnResponse;
+        GhnCreateOrderResponse ghnResponse = null;
         try {
             ghnResponse = ghnLegacyAddressFallback != null
                     ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, ghnRequest)
@@ -1505,20 +1512,33 @@ public class OrderServiceImpl implements OrderService {
         } catch (Exception ex) {
             log.error(">>>> Loi goi GHN tao van don cho orderNo={}: {}", order.getOrderNo(), ex.getMessage());
             logGhnAddressBlocks(order, ghnRequest);
-            throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
+            }
         }
 
-        if (ghnResponse == null || ghnResponse.getData() == null
-                || !StringUtils.hasText(ghnResponse.getData().getOrderCode())) {
+        boolean fallbackUsed = ghnResponse == null || ghnResponse.getData() == null
+                || !StringUtils.hasText(ghnResponse.getData().getOrderCode());
+        if (fallbackUsed && !ghnDemoFallbackEnabled) {
             String ghnMessage = ghnResponse != null ? ghnResponse.getMessage() : null;
             log.error(">>>> GHN khong tra ve order_code cho orderNo={}: {}", order.getOrderNo(), ghnMessage);
             logGhnAddressBlocks(order, ghnRequest);
             throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
         }
 
-        order.setGhnTrackingCode(ghnResponse.getData().getOrderCode());
         Instant shipmentCreatedAt = Instant.now();
-        Instant expectedDelivery = parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime());
+        String trackingCode;
+        Instant expectedDelivery;
+        if (fallbackUsed) {
+            trackingCode = GhnWaybillSupport.generateFallbackTrackingCode("ORDER", order.getId());
+            expectedDelivery = shipmentCreatedAt.plus(3, ChronoUnit.DAYS);
+            log.warn(">>>> GHN gian doan, dung ma du phong {} cho orderNo={}", trackingCode, order.getOrderNo());
+        } else {
+            trackingCode = ghnResponse.getData().getOrderCode();
+            expectedDelivery = parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime());
+        }
+
+        order.setGhnTrackingCode(trackingCode);
         if (expectedDelivery != null && (expectedDelivery.isBefore(shipmentCreatedAt)
                 || (order.getCreatedAt() != null && expectedDelivery.isBefore(order.getCreatedAt())))) {
             log.warn("Ignoring stale GHN delivery estimate: orderNo={} expected={} shipmentCreatedAt={}",
@@ -1605,17 +1625,42 @@ public class OrderServiceImpl implements OrderService {
             default -> throw new BadRequestException("Khổ giấy không hợp lệ (A5, 80x80, 52x70).");
         }
 
-        GhnGenTokenResponse tokenResponse;
+        String responseSize = normalizedSize.toLowerCase().equals("a5") ? "A5" : normalizedSize.toLowerCase();
+        String trackingCode = order.getGhnTrackingCode().trim();
+        if (GhnWaybillSupport.isFallbackTrackingCode(trackingCode)) {
+            if (!ghnDemoFallbackEnabled) {
+                throw new ConflictException("Vận đơn mô phỏng không có nhãn GHN để in.",
+                        "GHN_FALLBACK_LABEL_UNAVAILABLE");
+            }
+            return ShipmentLabelResponse.builder()
+                    .id(order.getId().toString())
+                    .ghnTrackingCode(trackingCode)
+                    .size(responseSize)
+                    .printUrl(GhnWaybillSupport.buildOrderPrintUrl(order.getId(), trackingCode, printPath, jwtSecret))
+                    .build();
+        }
+
+        GhnGenTokenResponse tokenResponse = null;
         try {
             tokenResponse = ghnApi.genPrintToken(ghnToken, ghnShopId,
-                    GhnGenTokenRequest.builder().orderCodes(List.of(order.getGhnTrackingCode())).build());
+                    GhnGenTokenRequest.builder().orderCodes(List.of(trackingCode)).build());
         } catch (Exception ex) {
             log.error(">>>> Loi goi GHN gen-token in phieu cho orderNo={}: {}", order.getOrderNo(), ex.getMessage());
-            throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
+            }
         }
 
         if (tokenResponse == null || tokenResponse.getData() == null
                 || !StringUtils.hasText(tokenResponse.getData().getToken())) {
+            if (ghnDemoFallbackEnabled) {
+                return ShipmentLabelResponse.builder()
+                        .id(order.getId().toString())
+                        .ghnTrackingCode(trackingCode)
+                        .size(responseSize)
+                        .printUrl(GhnWaybillSupport.buildOrderPrintUrl(order.getId(), trackingCode, printPath, jwtSecret))
+                        .build();
+            }
             log.error(">>>> GHN khong tra ve token in cho orderNo={}: {}", order.getOrderNo(),
                     tokenResponse != null ? tokenResponse.getMessage() : null);
             throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
@@ -1626,8 +1671,8 @@ public class OrderServiceImpl implements OrderService {
 
         return ShipmentLabelResponse.builder()
                 .id(order.getId().toString())
-                .ghnTrackingCode(order.getGhnTrackingCode())
-                .size(normalizedSize.toLowerCase().equals("a5") ? "A5" : normalizedSize.toLowerCase())
+                .ghnTrackingCode(trackingCode)
+                .size(responseSize)
                 .printUrl(printUrl)
                 .build();
     }

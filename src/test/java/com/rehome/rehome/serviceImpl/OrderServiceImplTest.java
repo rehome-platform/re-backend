@@ -3443,4 +3443,45 @@ class OrderServiceImplTest {
         assertThat(result.getSize()).isEqualTo("A5");
         assertThat(result.getPrintUrl()).contains("/a5/public-api/printA5?token=tok-abc");
     }
+
+    @Test
+    void createShipment_whenGhnDownAndDemoEnabled_uses7CharFallbackTrackingCode() {
+        ReflectionTestUtils.setField(orderService, "ghnDemoFallbackEnabled", true);
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder().id(orderId).orderNo("OD-FALLBACK").warehouse(warehouse1)
+                .status(OrderStatus.PACKING).scannedCount(1).subtotal(new java.math.BigDecimal("100000"))
+                .totalAmount(new java.math.BigDecimal("100000")).build();
+        OrderItem item = OrderItem.builder().id(UUID.randomUUID()).order(order).product(product1).scanned(true)
+                .priceAtOrder(new java.math.BigDecimal("100000")).build();
+        Account moderator = claimingModerator(orderId, warehouse1);
+        when(accountRepository.findByEmail("mod@example.com")).thenReturn(Optional.of(moderator));
+        when(orderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(orderId)).thenReturn(List.of(item));
+        when(ghnApi.createOrder(any(), any(), any())).thenThrow(new RuntimeException("SERVER_ERR_COMMON"));
+
+        CreateShipmentResponse result = orderService.createShipment("mod@example.com", orderId);
+
+        assertThat(result.getGhnTrackingCode()).matches("^L9[A-Z0-9]{5}$");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PACKED);
+        assertThat(order.getExpectedDeliveryDate()).isNotNull();
+    }
+
+    @Test
+    void getShipmentLabel_whenFallbackCodeAndDemoEnabled_returnsSignedPrintA5Url() {
+        ReflectionTestUtils.setField(orderService, "ghnDemoFallbackEnabled", true);
+        ReflectionTestUtils.setField(orderService, "jwtSecret", "test-secret");
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder().id(orderId).orderNo("OD-FALLBACK").warehouse(warehouse1)
+                .ghnTrackingCode("L9A4K7M").build();
+        when(accountRepository.findByEmail("mod@example.com"))
+                .thenReturn(Optional.of(moderatorWithWarehouse(warehouse1)));
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+
+        com.rehome.rehome.dto.response.ShipmentLabelResponse result =
+                orderService.getShipmentLabel("mod@example.com", orderId, "A5");
+
+        verify(ghnApi, never()).genPrintToken(any(), any(), any());
+        assertThat(result.getGhnTrackingCode()).isEqualTo("L9A4K7M");
+        assertThat(result.getPrintUrl()).contains("/demo/ghn-simulator/orders/" + orderId + "/printA5?token=");
+    }
 }

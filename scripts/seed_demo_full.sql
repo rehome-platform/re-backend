@@ -107,11 +107,11 @@ INSERT INTO warehouses (id, name, code, address, phone, latitude, longitude, ope
 ('1b000000-0000-4000-8000-000000000001', 'Điểm ký gửi ReHome TP.HCM', 'HCM',
  '123 Nguyễn Thị Thập, Phường Tân Mỹ', '02838225566', 10.7329000, 106.7240000,
  '08:00 - 20:00 (Thứ 2 - Chủ nhật)', 'ACTIVE',
- 'Phường Tân Mỹ', NULL, NULL, 'Hồ Chí Minh', 1000001, true, now() - interval '400 days'),
+ 'Phường Tân Mỹ', '1003535', NULL, 'Hồ Chí Minh', 1000001, true, now() - interval '400 days'),
 ('1b000000-0000-4000-8000-000000000002', 'Điểm ký gửi ReHome Hà Nội', 'HN',
  '45 Xuân Thủy, Phường Cầu Giấy', '02437912345', 21.0368000, 105.7828000,
  '08:00 - 20:00 (Thứ 2 - Chủ nhật)', 'ACTIVE',
- 'Phường Cầu Giấy', NULL, NULL, 'Hà Nội', NULL, true, now() - interval '400 days');
+ 'Phường Cầu Giấy', '1003438', NULL, 'Hà Nội', 1000000, true, now() - interval '400 days');
 
 
 -- =============================================================================
@@ -326,28 +326,28 @@ INSERT INTO shipping_addresss (id, member_id, recipient_name, phone, address_det
                                ward_name, ward_code, province_name, province_id, is_default) VALUES
 ('90000000-0000-4000-8000-000000000001', '2a000000-0000-4000-8000-000000000011',
  'Nguyễn Văn An', '0900000011', '12 Nguyễn Huệ, Căn hộ 8A',
- 'Phường Sài Gòn', NULL, 'Hồ Chí Minh', 1000001, true),
+ 'Phường Sài Gòn', '1003506', 'Hồ Chí Minh', 1000001, true),
 ('90000000-0000-4000-8000-000000000002', '2a000000-0000-4000-8000-000000000011',
  'Nguyễn Văn An (giao tới công ty)', '0912345678', '45 Lê Lợi, Toà nhà Saigon Centre, tầng 9',
- 'Phường Bến Thành', NULL, 'Hồ Chí Minh', 1000001, false),
+ 'Phường Bến Thành', '1003504', 'Hồ Chí Minh', 1000001, false),
 ('90000000-0000-4000-8000-000000000003', '2a000000-0000-4000-8000-000000000012',
  'Trần Thị Bình', '0900000012', '78 Trần Thái Tông, Toà N03',
- 'Phường Cầu Giấy', NULL, 'Hà Nội', NULL, true),
+ 'Phường Cầu Giấy', '1003438', 'Hà Nội', 1000000, true),
 ('90000000-0000-4000-8000-000000000004', '2a000000-0000-4000-8000-000000000015',
  'Tạ Thị Ngọc Anh', '0900000015', '102 Nguyễn Thị Thập, Chung cư Era Town',
- 'Phường Tân Mỹ', NULL, 'Hồ Chí Minh', 1000001, true),
+ 'Phường Tân Mỹ', '1003535', 'Hồ Chí Minh', 1000001, true),
 ('90000000-0000-4000-8000-000000000005', '2a000000-0000-4000-8000-000000000018',
  'Bùi Quang Huy', '0900000018', '25 Điện Biên Phủ',
- 'Phường Sài Gòn', NULL, 'Hồ Chí Minh', 1000001, true),
+ 'Phường Sài Gòn', '1003506', 'Hồ Chí Minh', 1000001, true),
 ('90000000-0000-4000-8000-000000000006', '2a000000-0000-4000-8000-000000000018',
  'Bùi Quang Huy (nhà bố mẹ)', '0900000118', '9 Nguyễn Chí Thanh',
- 'Phường Cửa Nam', NULL, 'Hà Nội', NULL, false),
+ 'Phường Cửa Nam', '1003444', 'Hà Nội', 1000000, false),
 ('90000000-0000-4000-8000-000000000007', '2a000000-0000-4000-8000-000000000013',
  'Lê Hoàng Cường', '0900000013', '55 Nguyễn Thị Thập',
- 'Phường Tân Mỹ', NULL, 'Hồ Chí Minh', 1000001, true),
+ 'Phường Tân Mỹ', '1003535', 'Hồ Chí Minh', 1000001, true),
 ('90000000-0000-4000-8000-000000000008', '2a000000-0000-4000-8000-000000000014',
  'Phạm Thu Dung', '0900000014', '120 Xuân Thủy',
- 'Phường Cầu Giấy', NULL, 'Hà Nội', NULL, true);
+ 'Phường Cầu Giấy', '1003438', 'Hà Nội', 1000000, true);
 
 
 -- =============================================================================
@@ -468,8 +468,8 @@ INSERT INTO membership_plans (id, tier, name, description, price_per_month, pric
 INSERT INTO voucher_templates (id, name, description, type, discount_kind, discount_value,
                                max_discount_amount, min_order_amount, valid_days, active,
                                created_at, updated_at) VALUES
-('70000000-0000-4000-8000-000000000001', 'Miễn phí vận chuyển',
- 'Giảm tối đa 15.000đ phí vận chuyển', 'SHIPPING', 'FIXED', 15000, NULL, 0, 30, true,
+('70000000-0000-4000-8000-000000000001', 'Giảm 15.000đ phí vận chuyển',
+ 'Giảm tối đa 15.000đ phí vận chuyển, không hoàn phần dư nếu phí ship thật thấp hơn', 'SHIPPING', 'FIXED', 15000, NULL, 0, 30, true,
  now() - interval '399 days', now() - interval '399 days'),
 ('70000000-0000-4000-8000-000000000002', 'Giảm giá đơn hàng',
  'Giảm 10% tiền hàng, tối đa 50.000đ', 'ORDER_DISCOUNT', 'PERCENT', 0.10, 50000, 0, 30, true,
@@ -2738,7 +2738,7 @@ INSERT INTO notifications (id, recipient_account_id, type, title, body, target_t
  NULL, NULL, NULL, false, now() - interval '10 days'),
 ('e4000000-0000-4000-8000-000000000004', '2a000000-0000-4000-8000-000000000011',
  'VOUCHER_ISSUED', 'Bạn có voucher mới',
- '4 mã miễn phí vận chuyển và 2 mã giảm giá đơn hàng đã vào ví voucher của bạn.',
+ '4 mã giảm phí vận chuyển và 2 mã giảm giá đơn hàng đã vào ví voucher của bạn.',
  NULL, NULL, NULL, false, now() - interval '10 days'),
 ('e4000000-0000-4000-8000-000000000005', '2a000000-0000-4000-8000-000000000016',
  'TERM_EXPIRY', 'Sản phẩm sắp hết kỳ ký gửi',

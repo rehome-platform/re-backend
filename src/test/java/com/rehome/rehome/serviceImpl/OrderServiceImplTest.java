@@ -3443,4 +3443,112 @@ class OrderServiceImplTest {
         assertThat(result.getSize()).isEqualTo("A5");
         assertThat(result.getPrintUrl()).contains("/a5/public-api/printA5?token=tok-abc");
     }
+
+    @Test
+    void createShipment_populatesNewAddressV2FieldsAndFullAddresses() {
+        UUID orderId = UUID.randomUUID();
+        Warehouse hcmWarehouse = Warehouse.builder()
+                .id(warehouse1.getId())
+                .name("Điểm ký gửi ReHome TP.HCM")
+                .phone("02838225566")
+                .address("123 Nguyễn Thị Thập, Phường Tân Mỹ")
+                .wardName("Phường Tân Mỹ")
+                .wardCode("1003535")
+                .provinceName("Hồ Chí Minh")
+                .isNewAddress(true)
+                .build();
+        ShippingAddress buyerAddr = ShippingAddress.builder()
+                .id(UUID.randomUUID())
+                .wardName("Phường Sài Gòn")
+                .wardCode("1003506")
+                .provinceName("Hồ Chí Minh")
+                .build();
+        Order order = Order.builder()
+                .id(orderId)
+                .orderNo("OD-V2")
+                .warehouse(hcmWarehouse)
+                .shippingAddress(buyerAddr)
+                .shippingRecipientName("Nguyễn Văn An")
+                .shippingPhone("0900000011")
+                .shippingAddressDetail("12 Nguyễn Huệ")
+                .shippingWardName("Phường Sài Gòn")
+                .shippingProvinceName("Hồ Chí Minh")
+                .shippingIsNewAddress(true)
+                .status(OrderStatus.PACKING)
+                .scannedCount(1)
+                .subtotal(new java.math.BigDecimal("100000"))
+                .totalAmount(new java.math.BigDecimal("100000"))
+                .build();
+        OrderItem item = OrderItem.builder().id(UUID.randomUUID()).order(order).product(product1).scanned(true)
+                .priceAtOrder(new java.math.BigDecimal("100000")).build();
+        Account moderator = claimingModerator(orderId, hcmWarehouse);
+        when(accountRepository.findByEmail("mod@example.com")).thenReturn(Optional.of(moderator));
+        when(orderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(orderId)).thenReturn(List.of(item));
+        when(ghnShippingFeeCalculator.resolveWardIdOrNull("1003535", "Hồ Chí Minh", "Phường Tân Mỹ"))
+                .thenReturn(1003535);
+        when(ghnShippingFeeCalculator.resolveWardIdOrNull("1003506", "Hồ Chí Minh", "Phường Sài Gòn"))
+                .thenReturn(1003506);
+
+        com.rehome.rehome.dto.response.GhnOrderData data = new com.rehome.rehome.dto.response.GhnOrderData();
+        data.setOrderCode("GHN-V2");
+        com.rehome.rehome.dto.response.GhnCreateOrderResponse ghnResponse =
+                new com.rehome.rehome.dto.response.GhnCreateOrderResponse();
+        ghnResponse.setData(data);
+        when(ghnApi.createOrder(any(), any(), any())).thenReturn(ghnResponse);
+
+        orderService.createShipment("mod@example.com", orderId);
+
+        ArgumentCaptor<com.rehome.rehome.dto.request.GhnCreateOrderRequest> captor =
+                ArgumentCaptor.forClass(com.rehome.rehome.dto.request.GhnCreateOrderRequest.class);
+        verify(ghnApi).createOrder(any(), any(), captor.capture());
+        com.rehome.rehome.dto.request.GhnCreateOrderRequest req = captor.getValue();
+        assertThat(req.getFromWardIdV2()).isEqualTo(1003535);
+        assertThat(req.getFromAddressV2()).isEqualTo("123 Nguyễn Thị Thập, Phường Tân Mỹ, Hồ Chí Minh");
+        assertThat(req.getFromAddress()).isEqualTo("123 Nguyễn Thị Thập, Phường Tân Mỹ, Hồ Chí Minh");
+        assertThat(req.getToWardIdV2()).isEqualTo(1003506);
+        assertThat(req.getToAddressV2()).isEqualTo("12 Nguyễn Huệ, Phường Sài Gòn, Hồ Chí Minh");
+        assertThat(req.getToAddress()).isEqualTo("12 Nguyễn Huệ, Phường Sài Gòn, Hồ Chí Minh");
+    }
+
+    @Test
+    void createShipment_demoFallback_createsLocalTrackingCodeWhenGhnFails() {
+        ReflectionTestUtils.setField(orderService, "ghnDemoFallbackEnabled", true);
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder().id(orderId).orderNo("OD-DEMO").warehouse(warehouse1)
+                .status(OrderStatus.PACKING).scannedCount(1).subtotal(new java.math.BigDecimal("100000"))
+                .totalAmount(new java.math.BigDecimal("100000")).build();
+        OrderItem item = OrderItem.builder().id(UUID.randomUUID()).order(order).product(product1).scanned(true)
+                .priceAtOrder(new java.math.BigDecimal("100000")).build();
+        Account moderator = claimingModerator(orderId, warehouse1);
+        when(accountRepository.findByEmail("mod@example.com")).thenReturn(Optional.of(moderator));
+        when(orderRepository.findByIdForUpdate(orderId)).thenReturn(Optional.of(order));
+        when(orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(orderId)).thenReturn(List.of(item));
+        when(ghnApi.createOrder(any(), any(), any())).thenThrow(new RuntimeException("Connect timed out"));
+
+        CreateShipmentResponse result = orderService.createShipment("mod@example.com", orderId);
+
+        assertThat(result.getGhnTrackingCode()).startsWith("LOCAL-OD-").hasSize(17);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PACKED);
+        assertThat(order.getExpectedDeliveryDate()).isNotNull();
+    }
+
+    @Test
+    void getShipmentLabel_demoFallback_returnsSignedLocalWaybillUrlForLocalTrackingCode() {
+        ReflectionTestUtils.setField(orderService, "ghnDemoFallbackEnabled", true);
+        ReflectionTestUtils.setField(orderService, "jwtSecret", "test-secret");
+        UUID orderId = UUID.randomUUID();
+        Order order = Order.builder().id(orderId).orderNo("OD-DEMO").warehouse(warehouse1)
+                .ghnTrackingCode("LOCAL-OD-12345678").build();
+        when(accountRepository.findByEmail("mod@example.com"))
+                .thenReturn(Optional.of(moderatorWithWarehouse(warehouse1)));
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+
+        com.rehome.rehome.dto.response.ShipmentLabelResponse result =
+                orderService.getShipmentLabel("mod@example.com", orderId, "A5");
+
+        verify(ghnApi, never()).genPrintToken(any(), any(), any());
+        assertThat(result.getGhnTrackingCode()).isEqualTo("LOCAL-OD-12345678");
+        assertThat(result.getPrintUrl()).contains("/demo/ghn-simulator/orders/" + orderId + "/printA5?token=");
+    }
 }

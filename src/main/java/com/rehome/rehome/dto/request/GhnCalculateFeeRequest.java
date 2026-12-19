@@ -28,6 +28,15 @@ public class GhnCalculateFeeRequest {
     @JsonProperty("from_address_v2")
     private String fromAddressV2;
 
+    @JsonProperty("from_district_id")
+    private Integer fromDistrictId;
+    @JsonProperty("from_ward_code")
+    private String fromWardCode;
+    @JsonProperty("to_district_id")
+    private Integer toDistrictId;
+    @JsonProperty("to_ward_code")
+    private String toWardCode;
+
     private Integer weight;
     private Integer length;
     private Integer width;

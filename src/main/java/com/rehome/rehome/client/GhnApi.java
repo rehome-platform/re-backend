@@ -6,6 +6,9 @@ import com.rehome.rehome.dto.request.GhnGenTokenRequest;
 import com.rehome.rehome.dto.response.GhnGenTokenResponse;
 import com.rehome.rehome.dto.response.GhnCalculateFeeResponse;
 import com.rehome.rehome.dto.response.GhnCreateOrderResponse;
+import com.rehome.rehome.dto.response.GhnLegacyDistrict;
+import com.rehome.rehome.dto.response.GhnLegacyProvince;
+import com.rehome.rehome.dto.response.GhnLegacyWard;
 import com.rehome.rehome.dto.response.GhnMasterDataResponse;
 import com.rehome.rehome.dto.response.GhnNewProvince;
 import com.rehome.rehome.dto.response.GhnNewWard;
@@ -51,4 +54,21 @@ public interface GhnApi {
             @RequestParam("province_id") int provinceId,
             @RequestParam("offset") int offset,
             @RequestParam("limit") int limit);
+
+    @GetMapping("/master-data/province")
+    GhnMasterDataResponse<GhnLegacyProvince> getLegacyProvinces(
+            @RequestHeader("Token") String token,
+            @RequestHeader("ShopId") String shopId);
+
+    @GetMapping("/master-data/district")
+    GhnMasterDataResponse<GhnLegacyDistrict> getLegacyDistricts(
+            @RequestHeader("Token") String token,
+            @RequestHeader("ShopId") String shopId,
+            @RequestParam("province_id") int provinceId);
+
+    @GetMapping("/master-data/ward")
+    GhnMasterDataResponse<GhnLegacyWard> getLegacyWards(
+            @RequestHeader("Token") String token,
+            @RequestHeader("ShopId") String shopId,
+            @RequestParam("district_id") int districtId);
 }

@@ -54,6 +54,7 @@ import com.rehome.rehome.service.ReturnRequestService;
 import com.rehome.rehome.service.ReturnShipBackService;
 import com.rehome.rehome.service.SystemConfigReader;
 import com.rehome.rehome.util.GatewaySignature;
+import com.rehome.rehome.util.GhnWaybillSupport;
 import com.rehome.rehome.util.NotificationFormatting;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -137,6 +138,9 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
 
     @Value("${ghn.default-package.height-cm}")
     private int defaultPackageHeightCm;
+
+    @Value("${app.demo.ghn-simulator-enabled:false}")
+    private boolean ghnDemoFallbackEnabled;
 
     private int shipWithinDays() {
         return systemConfigReader.getInt(SystemConfigKeys.RETURN_SHIP_BACK_SHIP_WITHIN_DAYS, defaultShipWithinDays);
@@ -474,22 +478,27 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         if (items.isEmpty()) throw new ConflictException("Đơn hàng không có sản phẩm để gửi lại.", "ORDER_ITEMS_EMPTY");
         GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items);
 
-        GhnCreateOrderResponse ghnResponse;
+        GhnCreateOrderResponse ghnResponse = null;
         try {
             ghnResponse = ghnLegacyAddressFallback != null
                     ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, shipment)
                     : ghnApi.createOrder(ghnToken, ghnShopId, shipment);
         } catch (Exception ex) {
             log.warn(">>>> Loi goi GHN tao van don gui lai hang tra {}: {}", returnRequestId, ex.getMessage());
-            throw new GhnException("GHN_ERROR: không thể tạo vận đơn gửi lại hàng trả.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể tạo vận đơn gửi lại hàng trả.");
+            }
         }
 
-        if (ghnResponse == null || ghnResponse.getData() == null
-                || !StringUtils.hasText(ghnResponse.getData().getOrderCode())) {
+        boolean fallbackUsed = ghnResponse == null || ghnResponse.getData() == null
+                || !StringUtils.hasText(ghnResponse.getData().getOrderCode());
+        if (fallbackUsed && !ghnDemoFallbackEnabled) {
             throw new GhnException("GHN_ERROR: GHN không trả về mã vận đơn gửi lại hàng trả.");
         }
 
-        String trackingCode = ghnResponse.getData().getOrderCode();
+        String trackingCode = fallbackUsed
+                ? GhnWaybillSupport.generateFallbackTrackingCode("SHIP_BACK", returnRequestId)
+                : ghnResponse.getData().getOrderCode();
         returnRequest.setShipBackTrackingCode(trackingCode);
         returnRequest.setShipBackStatus(ShipBackStatus.SHIPPING);
         returnRequest.setShipBackShippedAt(Instant.now());

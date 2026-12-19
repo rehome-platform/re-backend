@@ -65,6 +65,7 @@ import com.rehome.rehome.constant.SystemConfigKeys;
 import com.rehome.rehome.service.OrderService;
 import com.rehome.rehome.service.ReturnRequestService;
 import com.rehome.rehome.service.SystemConfigReader;
+import com.rehome.rehome.util.GhnWaybillSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -95,6 +96,9 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
 
     @Value("${app.ghn.fallback-on-error:true}")
     private boolean ghnFallbackOnError = true;
+
+    @Value("${app.demo.ghn-simulator-enabled:false}")
+    private boolean ghnDemoFallbackEnabled;
 
     private static final List<ReturnRequestStatus> OPEN_STATUSES = List.of(
             ReturnRequestStatus.PENDING,
@@ -312,20 +316,25 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                     ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, shipment)
                     : ghnApi.createOrder(ghnToken, ghnShopId, shipment);
         } catch (Exception ex) {
-            if (!ghnFallbackOnError) {
+            if (!ghnFallbackOnError && !ghnDemoFallbackEnabled) {
                 throw new GhnException("GHN_ERROR: cannot create return shipment.");
             }
-            log.warn("GHN return shipment failed for {}, using local fallback: {}", id, ex.getMessage());
+            log.warn("GHN return shipment failed for {}, using fallback: {}", id, ex.getMessage());
         }
         boolean fallback = ghnResponse == null || ghnResponse.getData() == null
                 || !StringUtils.hasText(ghnResponse.getData().getOrderCode());
-        if (fallback && !ghnFallbackOnError) {
+        if (fallback && !ghnFallbackOnError && !ghnDemoFallbackEnabled) {
             throw new GhnException("GHN_ERROR: missing return order code.");
         }
-        returnRequest.setGhnFallbackUsed(fallback);
-        returnRequest.setGhnReturnTrackingCode(fallback
-                ? "LOCAL-RT-" + id.toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT)
-                : ghnResponse.getData().getOrderCode());
+        if (fallback && ghnDemoFallbackEnabled) {
+            returnRequest.setGhnFallbackUsed(false);
+            returnRequest.setGhnReturnTrackingCode(GhnWaybillSupport.generateFallbackTrackingCode("RETURN", id));
+        } else {
+            returnRequest.setGhnFallbackUsed(fallback);
+            returnRequest.setGhnReturnTrackingCode(fallback
+                    ? "LOCAL-RT-" + id.toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT)
+                    : ghnResponse.getData().getOrderCode());
+        }
         returnRequest.setStatus(ReturnRequestStatus.APPROVED);
         returnRequest.setHandoverDeadline(Instant.now().plus(handoverDeadlineDays(), ChronoUnit.DAYS));
         returnRequestRepository.save(returnRequest);

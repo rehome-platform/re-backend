@@ -99,22 +99,6 @@ public class GhnShippingFeeCalculator {
         return fallbackFee;
     }
 
-    /**
-     * Ma phuong moi (ward_id_v2) cho tao van don GHN he 2 cap; tra null neu khong tra duoc.
-     */
-    public Integer resolveWardIdOrNull(String storedWardCode, String provinceName, String wardName) {
-        if (!StringUtils.hasText(storedWardCode)
-                && (!StringUtils.hasText(provinceName) || !StringUtils.hasText(wardName))) {
-            return null;
-        }
-        try {
-            return resolveWardId(storedWardCode, provinceName, wardName);
-        } catch (Exception ex) {
-            log.warn(">>>> Khong tra duoc ward_id_v2 cho \"{}\", \"{}\": {}", wardName, provinceName, ex.getMessage());
-            return null;
-        }
-    }
-
     private int resolveWardId(String storedWardCode, String provinceName, String wardName) {
         Integer stored = parseWardId(storedWardCode);
         if (stored != null) {
@@ -140,7 +124,7 @@ public class GhnShippingFeeCalculator {
         }
     }
 
-    public static String fullAddress(String detail, String wardName, String provinceName) {
+    static String fullAddress(String detail, String wardName, String provinceName) {
         List<String> parts = new ArrayList<>();
         if (StringUtils.hasText(detail)) {
             for (String segment : detail.split(",")) {

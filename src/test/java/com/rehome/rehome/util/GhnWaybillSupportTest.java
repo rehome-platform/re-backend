@@ -78,10 +78,14 @@ class GhnWaybillSupportTest {
         String html = GhnWaybillSupport.renderWaybillHtml(GhnWaybillSupport.fromOrder(order, List.of(item)), "printA5");
 
         assertThat(html).contains("L9A4K7M")
+                .contains("data:image/png;base64,")
+                .doesNotContain("data:image/webp;base64,")
                 .contains("OD-2026-000031")
                 .contains("Điểm ký gửi ReHome TP.HCM")
                 .contains("Áo thun Uniqlo")
                 .contains("HCM-AT-000001")
+                .contains("Hàng hóa (Tổng SL: 1)")
+                .contains("Chuyển hoàn sau 3 lần phát")
                 .contains("&lt;script&gt;alert(1)&lt;/script&gt;")
                 .doesNotContain("<script>alert(1)</script>")
                 .doesNotContainIgnoringCase("DEMO")

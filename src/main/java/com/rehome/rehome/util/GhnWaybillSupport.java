@@ -12,6 +12,7 @@ import org.springframework.web.util.HtmlUtils;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -20,6 +21,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -40,6 +42,8 @@ public final class GhnWaybillSupport {
     public static final String SCOPE_ORDER = "order";
     public static final String SCOPE_RETURN_PICKUP = "return-pickup";
     public static final String SCOPE_RETURN_SHIP_BACK = "return-ship-back";
+
+    private static final String GHN_LOGO_DATA_URI = loadDataUri("/waybill/ghn-logo.png", "image/png");
 
     private GhnWaybillSupport() {
     }
@@ -219,36 +223,38 @@ public final class GhnWaybillSupport {
         String orderNo = safe(data.orderNo());
         String createdTime = formatTime(data.createdAt() != null ? data.createdAt() : Instant.now());
 
-        StringBuilder itemRows = new StringBuilder();
-        int idx = 1;
+        StringBuilder itemLines = new StringBuilder();
+        int totalQty = 0;
         if (data.items() != null) {
             for (OrderItem item : data.items()) {
+                totalQty += 1;
                 String sku = item.getProduct() != null ? safe(item.getProduct().getId()) : "";
                 String name = item.getProduct() != null ? safe(item.getProduct().getName()) : "Sản phẩm";
-                itemRows.append("<tr>")
-                        .append("<td class=\"c\">").append(idx++).append("</td>")
-                        .append("<td><strong>").append(name).append("</strong>")
-                        .append(sku.isEmpty() ? "" : "<div class=\"muted\">SKU: " + sku + "</div>")
-                        .append("</td>")
-                        .append("<td class=\"c\">1</td>")
-                        .append("<td class=\"r\">").append(formatVnd(item.getPriceAtOrder())).append("</td>")
-                        .append("</tr>");
+                itemLines.append("<div class=\"item-line\">")
+                        .append(name)
+                        .append(sku.isEmpty() ? "" : " - " + sku)
+                        .append(", SL: 1</div>");
             }
         }
-        if (itemRows.isEmpty()) {
-            itemRows.append("<tr><td colspan=\"4\" class=\"c muted\">Không có sản phẩm</td></tr>");
+        if (itemLines.isEmpty()) {
+            itemLines.append("<div class=\"item-line\">Quần áo thời trang, SL: 1</div>");
+            totalQty = 1;
         }
 
         String pageSizeCss = switch (printPath == null ? "printA5" : printPath) {
             case "print80x80" -> "80mm 80mm";
             case "print52x70" -> "52mm 70mm";
-            default -> "A5 portrait";
+            default -> "A5 landscape";
         };
         String sizeLabel = switch (printPath == null ? "printA5" : printPath) {
             case "print80x80" -> "80×80";
             case "print52x70" -> "52×70";
             default -> "A5";
         };
+
+        String ghnLogoTag = StringUtils.hasText(GHN_LOGO_DATA_URI)
+                ? "<img class=\"ghn-logo\" src=\"" + GHN_LOGO_DATA_URI + "\" alt=\"GHN Express\" />"
+                : "<div class=\"brand-fallback\"><span>GHN</span> Express</div>";
 
         String barcodeSvg = buildBarcodeSvg(data.trackingCode());
 
@@ -260,135 +266,141 @@ public final class GhnWaybillSupport {
                   <meta name="viewport" content="width=device-width, initial-scale=1.0">
                   <title>Phiếu vận đơn %s - GHN Express</title>
                   <style>
-                    @page { size: %s; margin: 8mm; }
+                    @page { size: %s; margin: 6mm; }
                     * { box-sizing: border-box; }
                     body {
-                      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-                      color: #111827; background: #f3f4f6; margin: 0; padding: 16px;
+                      font-family: Arial, Helvetica, "Segoe UI", sans-serif;
+                      color: #000; background: #eef1f5; margin: 0; padding: 18px;
                     }
                     .toolbar {
-                      max-width: 148mm; margin: 0 auto 12px; display: flex; justify-content: space-between;
+                      max-width: 780px; margin: 0 auto 12px; display: flex; justify-content: space-between;
                       align-items: center; gap: 8px;
                     }
+                    .toolbar-note { color: #4b5563; font-size: 13px; }
                     .toolbar button {
-                      background: #f26522; color: #fff; border: 0; border-radius: 8px; padding: 8px 16px;
-                      font-size: 14px; font-weight: 600; cursor: pointer;
+                      background: #f26522; color: #fff; border: 0; border-radius: 6px; padding: 8px 18px;
+                      font-size: 14px; font-weight: 700; cursor: pointer;
                     }
                     .sheet {
-                      max-width: 148mm; margin: 0 auto; background: #fff; border: 2px solid #111827;
-                      padding: 14px; border-radius: 4px;
+                      max-width: 780px; margin: 0 auto; background: #fff;
+                      border: 1.8px solid #111; padding: 0;
                     }
-                    .header {
-                      display: flex; justify-content: space-between; align-items: center;
-                      border-bottom: 2px solid #111827; padding-bottom: 10px; margin-bottom: 10px;
+                    .row-header {
+                      display: grid; grid-template-columns: 44%% 56%%;
+                      border-bottom: 1.5px dashed #333; padding: 14px 16px 12px; align-items: center;
                     }
-                    .brand { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
-                    .brand span { color: #f26522; }
-                    .service-tag {
-                      font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px;
-                      background: #111827; color: #fff; letter-spacing: 0.5px;
+                    .logo-col {
+                      display: flex; align-items: center; justify-content: flex-start;
                     }
-                    .barcode-box {
-                      text-align: center; border-bottom: 1px dashed #6b7280; padding: 8px 0 10px; margin-bottom: 10px;
-                    }
+                    .ghn-logo { height: 78px; width: auto; max-width: 100%%; object-fit: contain; display: block; }
+                    .brand-fallback { font-size: 28px; font-weight: 900; color: #00467f; }
+                    .brand-fallback span { color: #f26522; }
+                    .barcode-col { text-align: center; padding-left: 10px; }
+                    .barcode-col svg { width: 100%%; max-width: 380px; height: 64px; display: block; margin: 0 auto; }
                     .tracking-code {
-                      font-size: 22px; font-weight: 800; letter-spacing: 3px; margin-top: 4px;
+                      font-size: 15px; font-weight: 700; letter-spacing: 1.5px; margin-top: 3px;
                     }
-                    .grid {
-                      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-                      border-bottom: 1px dashed #6b7280; padding-bottom: 10px; margin-bottom: 10px;
+                    .order-id {
+                      font-size: 14px; margin-top: 4px; text-align: left; padding-left: 18px;
                     }
-                    .box { font-size: 12px; line-height: 1.45; }
-                    .box-title {
-                      font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; margin-bottom: 4px;
+                    .row-addr {
+                      display: grid; grid-template-columns: 50%% 50%%;
+                      border-bottom: 1.5px dashed #333;
                     }
-                    .meta {
-                      display: flex; justify-content: space-between; font-size: 12px;
-                      border-bottom: 1px solid #e5e7eb; padding-bottom: 8px; margin-bottom: 10px;
+                    .addr-col { padding: 10px 14px; font-size: 14px; line-height: 1.45; }
+                    .addr-col + .addr-col { padding-left: 16px; }
+                    .row-items {
+                      display: grid; grid-template-columns: 50%% 50%%;
+                      border-bottom: 1.5px dashed #333; min-height: 68px;
                     }
-                    table { width: 100%%; border-collapse: collapse; font-size: 12px; margin-bottom: 12px; }
-                    th, td { border: 1px solid #d1d5db; padding: 5px 6px; text-align: left; vertical-align: top; }
-                    th { background: #f9fafb; font-weight: 700; }
-                    .c { text-align: center; }
-                    .r { text-align: right; white-space: nowrap; }
-                    .muted { color: #6b7280; font-size: 11px; }
-                    .footer {
-                      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border-top: 2px solid #111827;
-                      padding-top: 10px; font-size: 12px;
+                    .meta-col {
+                      padding: 10px 14px; font-size: 13px; line-height: 1.5;
+                      border-right: 1.2px solid #333;
                     }
-                    .cod { font-size: 18px; font-weight: 800; color: #111827; }
-                    .sign {
-                      border: 1px dashed #9ca3af; min-height: 54px; padding: 6px; text-align: center;
-                      font-size: 11px; color: #6b7280;
+                    .items-col { padding: 10px 16px; font-size: 14px; line-height: 1.45; }
+                    .item-line { padding-left: 12px; }
+                    .row-footer {
+                      display: grid; grid-template-columns: 50%% 50%%; padding: 12px 14px 16px;
+                      align-items: start;
                     }
+                    .cod-col { padding-right: 12px; }
+                    .cod-row {
+                      display: flex; align-items: baseline; gap: 14px; margin-bottom: 12px;
+                      font-size: 14px;
+                    }
+                    .cod-amount { font-size: 28px; font-weight: 800; letter-spacing: 0.5px; }
+                    .notes { font-size: 14px; line-height: 1.55; margin: 0; padding: 0; list-style: none; }
+                    .sign-col { padding-left: 16px; }
+                    .weight-line { font-size: 14px; margin-bottom: 10px; }
+                    .sign-box {
+                      border: 1.5px solid #111; min-height: 108px; padding: 10px 12px; text-align: center;
+                    }
+                    .sign-title { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
+                    .sign-sub { font-size: 14px; line-height: 1.35; }
                     @media print {
                       body { background: #fff; padding: 0; }
                       .toolbar { display: none; }
-                      .sheet { max-width: none; border-radius: 0; }
+                      .sheet { max-width: none; width: 100%%; }
                     }
                   </style>
                 </head>
                 <body>
                   <div class="toolbar">
-                    <span class="muted">Phiếu gửi hàng GHN · Khổ %s</span>
+                    <span class="toolbar-note">Phiếu gửi hàng GHN Express · Khổ %s</span>
                     <button type="button" onclick="window.print()">In phiếu %s</button>
                   </div>
                   <div class="sheet">
-                    <div class="header">
-                      <div>
-                        <div class="brand"><span>GHN</span> EXPRESS</div>
-                        <div class="muted">Mã đơn hàng: <strong>%s</strong> · %s</div>
-                      </div>
-                      <div class="service-tag">CHUẨN</div>
-                    </div>
-
-                    <div class="barcode-box">
-                      %s
-                      <div class="tracking-code">%s</div>
-                    </div>
-
-                    <div class="grid">
-                      <div class="box">
-                        <div class="box-title">Từ (Người gửi)</div>
-                        <div><strong>%s</strong></div>
-                        <div>SĐT: %s</div>
-                        <div>%s</div>
-                      </div>
-                      <div class="box">
-                        <div class="box-title">Đến (Người nhận)</div>
-                        <div><strong>%s</strong></div>
-                        <div>SĐT: %s</div>
-                        <div>%s</div>
-                      </div>
-                    </div>
-
-                    <div class="meta">
-                      <div><strong>Chỉ dẫn giao:</strong> Cho xem hàng, không cho thử</div>
-                      <div><strong>Cước phí:</strong> Người gửi trả</div>
-                    </div>
-
-                    <table>
-                      <thead>
-                        <tr>
-                          <th class="c" style="width: 28px">#</th>
-                          <th>Nội dung hàng hóa</th>
-                          <th class="c" style="width: 36px">SL</th>
-                          <th class="r" style="width: 85px">Giá trị</th>
-                        </tr>
-                      </thead>
-                      <tbody>
+                    <div class="row-header">
+                      <div class="logo-col">
                         %s
-                      </tbody>
-                    </table>
-
-                    <div class="footer">
-                      <div>
-                        <div class="box-title">Tiền thu hộ người nhận (COD)</div>
-                        <div class="cod">0 đ</div>
-                        <div class="muted">Không thu tiền người nhận</div>
                       </div>
-                      <div class="sign">
-                        Chữ ký người nhận<br><br>Xác nhận hàng nguyên vẹn
+                      <div class="barcode-col">
+                        %s
+                        <div class="tracking-code">%s</div>
+                        <div class="order-id">ID đơn hàng: <strong>%s</strong></div>
+                      </div>
+                    </div>
+
+                    <div class="row-addr">
+                      <div class="addr-col">
+                        <div><strong>Từ: %s %s</strong></div>
+                        <div>%s</div>
+                      </div>
+                      <div class="addr-col">
+                        <div><strong>Đến: %s %s</strong></div>
+                        <div>%s</div>
+                      </div>
+                    </div>
+
+                    <div class="row-items">
+                      <div class="meta-col">
+                        <div>Ngày tạo: %s</div>
+                        <div>Cước phí: Người gửi trả</div>
+                      </div>
+                      <div class="items-col">
+                        <div><strong>Hàng hóa (Tổng SL: %d)</strong></div>
+                        %s
+                      </div>
+                    </div>
+
+                    <div class="row-footer">
+                      <div class="cod-col">
+                        <div class="cod-row">
+                          <span>Tiền thu người nhận:</span>
+                          <span class="cod-amount">0</span>
+                        </div>
+                        <ul class="notes">
+                          <li>- Cho xem, không thử hàng,</li>
+                          <li>- Chuyển hoàn sau 3 lần phát</li>
+                          <li>- Lưu kho tối đa 5 ngày</li>
+                        </ul>
+                      </div>
+                      <div class="sign-col">
+                        <div class="weight-line">Khối lượng: 500 gram</div>
+                        <div class="sign-box">
+                          <div class="sign-title">Chữ ký người nhận</div>
+                          <div class="sign-sub">Xác nhận hàng nguyên vẹn, không bị móp/vỡ</div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -399,18 +411,32 @@ public final class GhnWaybillSupport {
                 pageSizeCss,
                 sizeLabel,
                 sizeLabel,
-                orderNo,
-                safe(createdTime),
+                ghnLogoTag,
                 barcodeSvg,
                 trackingCode,
+                orderNo,
                 safe(data.fromName()),
                 safe(data.fromPhone()),
                 safe(data.fromAddress()),
                 safe(data.toName()),
                 safe(data.toPhone()),
                 safe(data.toAddress()),
-                itemRows.toString()
+                safe(createdTime),
+                totalQty,
+                itemLines.toString()
         );
+    }
+
+    private static String loadDataUri(String resourcePath, String mimeType) {
+        try (InputStream in = GhnWaybillSupport.class.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                return "";
+            }
+            byte[] bytes = in.readAllBytes();
+            return "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(bytes);
+        } catch (Exception ex) {
+            return "";
+        }
     }
 
     private static String buildBarcodeSvg(String code) {

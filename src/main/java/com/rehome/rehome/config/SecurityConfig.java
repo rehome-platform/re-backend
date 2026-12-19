@@ -65,10 +65,6 @@ public class SecurityConfig {
                                 "/api/auth/password/change",
                                 "/api/auth/logout").authenticated()
                         .requestMatchers(PUBLIC_ENDPOINTS).permitAll()
-                        .requestMatchers(HttpMethod.GET,
-                                "/demo/ghn-simulator/orders/{id}/printA5",
-                                "/demo/ghn-simulator/orders/{id}/print80x80",
-                                "/demo/ghn-simulator/orders/{id}/print52x70").permitAll()
                         .requestMatchers(HttpMethod.GET, "/warehouses").permitAll()
                         .requestMatchers(HttpMethod.GET, "/memberships/plans").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/public/**").permitAll()

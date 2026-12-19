@@ -163,7 +163,7 @@ public class GhnShippingFeeCalculator {
         }
     }
 
-    public static String fullAddress(String detail, String wardName, String provinceName) {
+    static String fullAddress(String detail, String wardName, String provinceName) {
         List<String> parts = new ArrayList<>();
         if (StringUtils.hasText(detail)) {
             for (String segment : detail.split(",")) {

@@ -30,10 +30,6 @@ public class GhnCreateOrderRequest {
     private String toProvinceName;
     @JsonProperty("is_new_to_address")
     private Boolean isNewToAddress;
-    @JsonProperty("to_ward_id_v2")
-    private Integer toWardIdV2;
-    @JsonProperty("to_address_v2")
-    private String toAddressV2;
 
     @JsonProperty("from_name")
     private String fromName;
@@ -49,10 +45,6 @@ public class GhnCreateOrderRequest {
     private String fromProvinceName;
     @JsonProperty("is_new_from_address")
     private Boolean isNewFromAddress;
-    @JsonProperty("from_ward_id_v2")
-    private Integer fromWardIdV2;
-    @JsonProperty("from_address_v2")
-    private String fromAddressV2;
 
     @JsonProperty("client_order_code")
     private String clientOrderCode;

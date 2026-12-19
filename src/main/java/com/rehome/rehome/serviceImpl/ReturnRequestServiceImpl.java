@@ -942,50 +942,24 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                         .build())
                 .toList();
 
-        boolean isNewFromAddress = Boolean.TRUE.equals(order.getShippingIsNewAddress());
-        boolean isNewToAddress = Boolean.TRUE.equals(warehouse.getIsNewAddress());
-
-        String fromAddress = isNewFromAddress
-                ? defaultIfBlank(GhnShippingFeeCalculator.fullAddress(
-                        order.getShippingAddressDetail(), order.getShippingWardName(), order.getShippingProvinceName()),
-                        order.getShippingAddressDetail())
-                : order.getShippingAddressDetail();
-        String toAddress = isNewToAddress
-                ? defaultIfBlank(GhnShippingFeeCalculator.fullAddress(
-                        warehouse.getAddress(), warehouse.getWardName(), warehouse.getProvinceName()),
-                        warehouse.getAddress())
-                : warehouse.getAddress();
-
-        String storedBuyerWardCode = order.getShippingAddress() != null ? order.getShippingAddress().getWardCode() : null;
-        Integer fromWardIdV2 = isNewFromAddress
-                ? ghnShippingFeeCalculator.resolveWardIdOrNull(
-                        storedBuyerWardCode, order.getShippingProvinceName(), order.getShippingWardName())
-                : null;
-        Integer toWardIdV2 = isNewToAddress
-                ? ghnShippingFeeCalculator.resolveWardIdOrNull(
-                        warehouse.getWardCode(), warehouse.getProvinceName(), warehouse.getWardName())
-                : null;
-
         return GhnCreateOrderRequest.builder()
                 .clientOrderCode("RT-" + returnRequest.getId())
                 .fromName(order.getShippingRecipientName())
                 .fromPhone(order.getShippingPhone())
-                .fromAddress(fromAddress)
+                .fromAddress(order.getShippingAddressDetail())
                 .fromWardName(order.getShippingWardName())
-                .fromDistrictName(isNewFromAddress ? null : order.getShippingDistrictName())
+                .fromDistrictName(Boolean.TRUE.equals(order.getShippingIsNewAddress())
+                        ? "" : order.getShippingDistrictName())
                 .fromProvinceName(order.getShippingProvinceName())
-                .isNewFromAddress(isNewFromAddress)
-                .fromWardIdV2(fromWardIdV2)
-                .fromAddressV2(isNewFromAddress ? fromAddress : null)
+                .isNewFromAddress(Boolean.TRUE.equals(order.getShippingIsNewAddress()))
                 .toName(warehouse.getName())
                 .toPhone(warehouse.getPhone())
-                .toAddress(toAddress)
+                .toAddress(warehouse.getAddress())
                 .toWardName(warehouse.getWardName())
-                .toDistrictName(isNewToAddress ? null : warehouse.getDistrictName())
+                .toDistrictName(Boolean.TRUE.equals(warehouse.getIsNewAddress())
+                        ? "" : warehouse.getDistrictName())
                 .toProvinceName(warehouse.getProvinceName())
-                .isNewToAddress(isNewToAddress)
-                .toWardIdV2(toWardIdV2)
-                .toAddressV2(isNewToAddress ? toAddress : null)
+                .isNewToAddress(Boolean.TRUE.equals(warehouse.getIsNewAddress()))
                 .weight(defaultPackageWeightGrams)
                 .length(defaultPackageLengthCm)
                 .width(defaultPackageWidthCm)
@@ -997,10 +971,6 @@ public class ReturnRequestServiceImpl implements ReturnRequestService {
                 .orderValue(order.getSubtotal().intValue())
                 .items(ghnItems)
                 .build();
-    }
-
-    private static String defaultIfBlank(String preferred, String fallback) {
-        return StringUtils.hasText(preferred) ? preferred : fallback;
     }
 
     private ReturnRequest findOrThrow(UUID id) {

@@ -93,7 +93,6 @@ class ReturnShipBackServiceImplTest {
     @Mock private PlatformFundRepository platformFundRepository;
     @Mock private VnPayApi vnPayApi;
     @Mock private GhnApi ghnApi;
-    @Mock private com.rehome.rehome.client.GhnShippingFeeCalculator ghnShippingFeeCalculator;
     @Mock private QueueService queueService;
     @Mock private ReturnRequestService returnRequestService;
     @Mock private SystemConfigReader systemConfigReader;

@@ -138,6 +138,9 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
     @Value("${ghn.default-package.height-cm}")
     private int defaultPackageHeightCm;
 
+    @Value("${app.demo.ghn-simulator-enabled:false}")
+    private boolean ghnDemoFallbackEnabled;
+
     private int shipWithinDays() {
         return systemConfigReader.getInt(SystemConfigKeys.RETURN_SHIP_BACK_SHIP_WITHIN_DAYS, defaultShipWithinDays);
     }
@@ -474,22 +477,27 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         if (items.isEmpty()) throw new ConflictException("Đơn hàng không có sản phẩm để gửi lại.", "ORDER_ITEMS_EMPTY");
         GhnCreateOrderRequest shipment = buildShipBackOrderRequest(returnRequest, items);
 
-        GhnCreateOrderResponse ghnResponse;
+        GhnCreateOrderResponse ghnResponse = null;
         try {
             ghnResponse = ghnLegacyAddressFallback != null
                     ? ghnLegacyAddressFallback.createOrderWithFallback(ghnToken, ghnShopId, shipment)
                     : ghnApi.createOrder(ghnToken, ghnShopId, shipment);
         } catch (Exception ex) {
             log.warn(">>>> Loi goi GHN tao van don gui lai hang tra {}: {}", returnRequestId, ex.getMessage());
-            throw new GhnException("GHN_ERROR: không thể tạo vận đơn gửi lại hàng trả.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể tạo vận đơn gửi lại hàng trả.");
+            }
         }
 
-        if (ghnResponse == null || ghnResponse.getData() == null
-                || !StringUtils.hasText(ghnResponse.getData().getOrderCode())) {
+        boolean fallbackUsed = ghnResponse == null || ghnResponse.getData() == null
+                || !StringUtils.hasText(ghnResponse.getData().getOrderCode());
+        if (fallbackUsed && !ghnDemoFallbackEnabled) {
             throw new GhnException("GHN_ERROR: GHN không trả về mã vận đơn gửi lại hàng trả.");
         }
 
-        String trackingCode = ghnResponse.getData().getOrderCode();
+        String trackingCode = fallbackUsed
+                ? "LOCAL-RSB-" + returnRequestId.toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT)
+                : ghnResponse.getData().getOrderCode();
         returnRequest.setShipBackTrackingCode(trackingCode);
         returnRequest.setShipBackStatus(ShipBackStatus.SHIPPING);
         returnRequest.setShipBackShippedAt(Instant.now());
@@ -523,22 +531,25 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
         String toAddress = returnRequest.getShipBackAddressDetail();
         String toWardName = returnRequest.getShipBackWardName();
         String toProvinceName = returnRequest.getShipBackProvinceName();
+        String toWardCode = null;
         String toDistrictName = null;
         boolean isNewToAddress = true;
 
-        if ((!StringUtils.hasText(toWardName) || !StringUtils.hasText(toProvinceName))
-                && returnRequest.getShipBackAddressId() != null) {
+        if (returnRequest.getShipBackAddressId() != null) {
             ShippingAddress address = shippingAddressRepository.findById(returnRequest.getShipBackAddressId())
                     .orElse(null);
             if (address != null) {
                 if (address.getMember() == null || !order.getBuyer().getId().equals(address.getMember().getId())) {
                     throw new ForbiddenException("Địa chỉ gửi lại không thuộc người mua.");
                 }
-                toName = address.getRecipientName();
-                toPhone = address.getPhone();
-                toAddress = address.getAddressDetail();
-                toWardName = address.getWardName();
-                toProvinceName = address.getProvinceName();
+                if (!StringUtils.hasText(toWardName) || !StringUtils.hasText(toProvinceName)) {
+                    toName = address.getRecipientName();
+                    toPhone = address.getPhone();
+                    toAddress = address.getAddressDetail();
+                    toWardName = address.getWardName();
+                    toProvinceName = address.getProvinceName();
+                }
+                toWardCode = address.getWardCode();
             }
         }
 
@@ -548,6 +559,7 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
             toAddress = order.getShippingAddressDetail();
             toWardName = order.getShippingWardName();
             toProvinceName = order.getShippingProvinceName();
+            toWardCode = order.getShippingAddress() != null ? order.getShippingAddress().getWardCode() : null;
             isNewToAddress = Boolean.TRUE.equals(order.getShippingIsNewAddress());
             toDistrictName = isNewToAddress ? null : trimToNull(order.getShippingDistrictName());
         }
@@ -564,23 +576,44 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                         .build())
                 .toList();
 
+        boolean isNewFromAddress = Boolean.TRUE.equals(warehouse.getIsNewAddress());
+        String fullFromAddress = isNewFromAddress
+                ? defaultIfBlank(GhnShippingFeeCalculator.fullAddress(
+                        warehouse.getAddress(), warehouse.getWardName(), warehouse.getProvinceName()),
+                        warehouse.getAddress())
+                : warehouse.getAddress();
+        String fullToAddress = isNewToAddress
+                ? defaultIfBlank(GhnShippingFeeCalculator.fullAddress(toAddress, toWardName, toProvinceName), toAddress)
+                : toAddress;
+
+        Integer fromWardIdV2 = isNewFromAddress && ghnShippingFeeCalculator != null
+                ? ghnShippingFeeCalculator.resolveWardIdOrNull(
+                        warehouse.getWardCode(), warehouse.getProvinceName(), warehouse.getWardName())
+                : null;
+        Integer toWardIdV2 = isNewToAddress && ghnShippingFeeCalculator != null
+                ? ghnShippingFeeCalculator.resolveWardIdOrNull(toWardCode, toProvinceName, toWardName)
+                : null;
+
         return GhnCreateOrderRequest.builder()
                 .clientOrderCode("RSB-" + returnRequest.getId())
                 .fromName(warehouse.getName())
                 .fromPhone(warehouse.getPhone())
-                .fromAddress(warehouse.getAddress())
+                .fromAddress(fullFromAddress)
                 .fromWardName(trimToNull(warehouse.getWardName()))
-                .fromDistrictName(Boolean.TRUE.equals(warehouse.getIsNewAddress())
-                        ? null : trimToNull(warehouse.getDistrictName()))
+                .fromDistrictName(isNewFromAddress ? null : trimToNull(warehouse.getDistrictName()))
                 .fromProvinceName(trimToNull(warehouse.getProvinceName()))
-                .isNewFromAddress(Boolean.TRUE.equals(warehouse.getIsNewAddress()))
+                .isNewFromAddress(isNewFromAddress)
+                .fromWardIdV2(fromWardIdV2)
+                .fromAddressV2(isNewFromAddress ? fullFromAddress : null)
                 .toName(toName)
                 .toPhone(toPhone)
-                .toAddress(toAddress)
+                .toAddress(fullToAddress)
                 .toWardName(trimToNull(toWardName))
                 .toDistrictName(toDistrictName)
                 .toProvinceName(trimToNull(toProvinceName))
                 .isNewToAddress(isNewToAddress)
+                .toWardIdV2(toWardIdV2)
+                .toAddressV2(isNewToAddress ? fullToAddress : null)
                 .weight(defaultPackageWeightGrams)
                 .length(defaultPackageLengthCm)
                 .width(defaultPackageWidthCm)
@@ -592,6 +625,10 @@ public class ReturnShipBackServiceImpl implements ReturnShipBackService {
                 .orderValue(order.getSubtotal().intValue())
                 .items(ghnItems)
                 .build();
+    }
+
+    private static String defaultIfBlank(String preferred, String fallback) {
+        return StringUtils.hasText(preferred) ? preferred : fallback;
     }
 
     private String generateTransactionNo() {

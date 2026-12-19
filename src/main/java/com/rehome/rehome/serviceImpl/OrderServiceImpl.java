@@ -93,6 +93,7 @@ import com.rehome.rehome.repository.WalletRepository;
 import com.rehome.rehome.repository.WalletTransactionRepository;
 import com.rehome.rehome.service.OrderService;
 import com.rehome.rehome.util.CloudinaryImageUrls;
+import com.rehome.rehome.util.DemoWaybillSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -193,6 +194,12 @@ public class OrderServiceImpl implements OrderService {
 
     @Value("${ghn.default-package.height-cm}")
     private int defaultPackageHeightCm;
+
+    @Value("${app.demo.ghn-simulator-enabled:false}")
+    private boolean ghnDemoFallbackEnabled;
+
+    @Value("${app.jwt.secret:demo-waybill-secret}")
+    private String jwtSecret;
 
     @Override
     @Transactional
@@ -1495,26 +1502,40 @@ public class OrderServiceImpl implements OrderService {
 
         GhnCreateOrderRequest ghnRequest = buildGhnCreateOrderRequest(order, items);
 
-        GhnCreateOrderResponse ghnResponse;
+        GhnCreateOrderResponse ghnResponse = null;
         try {
             ghnResponse = ghnApi.createOrder(ghnToken, ghnShopId, ghnRequest);
         } catch (Exception ex) {
             log.error(">>>> Loi goi GHN tao van don cho orderNo={}: {}", order.getOrderNo(), ex.getMessage());
             logGhnAddressBlocks(order, ghnRequest);
-            throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
+            }
+            log.warn(">>>> Dung ma van don mo phong (demo fallback) cho orderNo={}", order.getOrderNo());
         }
 
-        if (ghnResponse == null || ghnResponse.getData() == null
-                || !StringUtils.hasText(ghnResponse.getData().getOrderCode())) {
+        boolean fallbackUsed = ghnResponse == null || ghnResponse.getData() == null
+                || !StringUtils.hasText(ghnResponse.getData().getOrderCode());
+        if (fallbackUsed && !ghnDemoFallbackEnabled) {
             String ghnMessage = ghnResponse != null ? ghnResponse.getMessage() : null;
             log.error(">>>> GHN khong tra ve order_code cho orderNo={}: {}", order.getOrderNo(), ghnMessage);
             logGhnAddressBlocks(order, ghnRequest);
             throw new GhnException("GHN_ERROR: không thể tạo vận đơn, vui lòng thử lại.");
         }
 
-        order.setGhnTrackingCode(ghnResponse.getData().getOrderCode());
         Instant shipmentCreatedAt = Instant.now();
-        Instant expectedDelivery = parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime());
+        String trackingCode;
+        Instant expectedDelivery;
+        if (fallbackUsed) {
+            trackingCode = "LOCAL-OD-" + order.getId().toString().replace("-", "").substring(0, 8)
+                    .toUpperCase(Locale.ROOT);
+            expectedDelivery = shipmentCreatedAt.plus(3, ChronoUnit.DAYS);
+        } else {
+            trackingCode = ghnResponse.getData().getOrderCode();
+            expectedDelivery = parseGhnTime(ghnResponse.getData().getExpectedDeliveryTime());
+        }
+
+        order.setGhnTrackingCode(trackingCode);
         if (expectedDelivery != null && (expectedDelivery.isBefore(shipmentCreatedAt)
                 || (order.getCreatedAt() != null && expectedDelivery.isBefore(order.getCreatedAt())))) {
             log.warn("Ignoring stale GHN delivery estimate: orderNo={} expected={} shipmentCreatedAt={}",
@@ -1530,6 +1551,9 @@ public class OrderServiceImpl implements OrderService {
         ObjectNode detail = objectMapper.createObjectNode();
         detail.put("label", order.getOrderNo());
         detail.put("ghnTrackingCode", order.getGhnTrackingCode());
+        if (fallbackUsed) {
+            detail.put("fallback", true);
+        }
         auditLogger.logWarehouse(moderator, order.getWarehouse(), WarehouseAuditGroup.PACKING, "CREATE_SHIPMENT",
                 "ORDER", order.getId().toString(), "SUCCESS", detail);
 
@@ -1601,17 +1625,43 @@ public class OrderServiceImpl implements OrderService {
             default -> throw new BadRequestException("Khổ giấy không hợp lệ (A5, 80x80, 52x70).");
         }
 
-        GhnGenTokenResponse tokenResponse;
+        String responseSize = normalizedSize.toLowerCase().equals("a5") ? "A5" : normalizedSize.toLowerCase();
+        String trackingCode = order.getGhnTrackingCode().trim();
+        if (trackingCode.startsWith("LOCAL-")) {
+            if (!ghnDemoFallbackEnabled) {
+                throw new ConflictException("Vận đơn mô phỏng không có nhãn GHN để in.",
+                        "GHN_FALLBACK_LABEL_UNAVAILABLE");
+            }
+            return ShipmentLabelResponse.builder()
+                    .id(order.getId().toString())
+                    .ghnTrackingCode(trackingCode)
+                    .size(responseSize)
+                    .printUrl(DemoWaybillSupport.buildPrintUrl(order.getId(), trackingCode, printPath, jwtSecret))
+                    .build();
+        }
+
+        GhnGenTokenResponse tokenResponse = null;
         try {
             tokenResponse = ghnApi.genPrintToken(ghnToken, ghnShopId,
-                    GhnGenTokenRequest.builder().orderCodes(List.of(order.getGhnTrackingCode())).build());
+                    GhnGenTokenRequest.builder().orderCodes(List.of(trackingCode)).build());
         } catch (Exception ex) {
             log.error(">>>> Loi goi GHN gen-token in phieu cho orderNo={}: {}", order.getOrderNo(), ex.getMessage());
-            throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
+            if (!ghnDemoFallbackEnabled) {
+                throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
+            }
+            log.warn(">>>> Dung phieu in A5 du phong cho orderNo={}", order.getOrderNo());
         }
 
         if (tokenResponse == null || tokenResponse.getData() == null
                 || !StringUtils.hasText(tokenResponse.getData().getToken())) {
+            if (ghnDemoFallbackEnabled) {
+                return ShipmentLabelResponse.builder()
+                        .id(order.getId().toString())
+                        .ghnTrackingCode(trackingCode)
+                        .size(responseSize)
+                        .printUrl(DemoWaybillSupport.buildPrintUrl(order.getId(), trackingCode, printPath, jwtSecret))
+                        .build();
+            }
             log.error(">>>> GHN khong tra ve token in cho orderNo={}: {}", order.getOrderNo(),
                     tokenResponse != null ? tokenResponse.getMessage() : null);
             throw new GhnException("GHN_ERROR: không thể lấy phiếu in, vui lòng thử lại.");
@@ -1622,8 +1672,8 @@ public class OrderServiceImpl implements OrderService {
 
         return ShipmentLabelResponse.builder()
                 .id(order.getId().toString())
-                .ghnTrackingCode(order.getGhnTrackingCode())
-                .size(normalizedSize.toLowerCase().equals("a5") ? "A5" : normalizedSize.toLowerCase())
+                .ghnTrackingCode(trackingCode)
+                .size(responseSize)
                 .printUrl(printUrl)
                 .build();
     }
@@ -1708,24 +1758,44 @@ public class OrderServiceImpl implements OrderService {
                         .build())
                 .toList();
 
+        boolean isNewToAddress = Boolean.TRUE.equals(order.getShippingIsNewAddress());
+        boolean isNewFromAddress = Boolean.TRUE.equals(warehouse.getIsNewAddress());
+
+        String toAddress = resolveGhnAddress(
+                isNewToAddress, order.getShippingAddressDetail(), order.getShippingWardName(),
+                order.getShippingProvinceName());
+        String fromAddress = resolveGhnAddress(
+                isNewFromAddress, warehouse.getAddress(), warehouse.getWardName(), warehouse.getProvinceName());
+
+        Integer toWardIdV2 = isNewToAddress
+                ? ghnShippingFeeCalculator.resolveWardIdOrNull(
+                        resolveStoredOrderWardCode(order), order.getShippingProvinceName(), order.getShippingWardName())
+                : null;
+        Integer fromWardIdV2 = isNewFromAddress
+                ? ghnShippingFeeCalculator.resolveWardIdOrNull(
+                        warehouse.getWardCode(), warehouse.getProvinceName(), warehouse.getWardName())
+                : null;
+
         return GhnCreateOrderRequest.builder()
                 .clientOrderCode(order.getId().toString())
                 .toName(order.getShippingRecipientName())
                 .toPhone(order.getShippingPhone())
-                .toAddress(order.getShippingAddressDetail())
+                .toAddress(toAddress)
                 .toWardName(trimToNull(order.getShippingWardName()))
-                .toDistrictName(Boolean.TRUE.equals(order.getShippingIsNewAddress())
-                        ? null : trimToNull(order.getShippingDistrictName()))
+                .toDistrictName(isNewToAddress ? null : trimToNull(order.getShippingDistrictName()))
                 .toProvinceName(trimToNull(order.getShippingProvinceName()))
-                .isNewToAddress(Boolean.TRUE.equals(order.getShippingIsNewAddress()))
+                .isNewToAddress(isNewToAddress)
+                .toWardIdV2(toWardIdV2)
+                .toAddressV2(isNewToAddress ? toAddress : null)
                 .fromName(warehouse.getName())
                 .fromPhone(warehouse.getPhone())
-                .fromAddress(warehouse.getAddress())
+                .fromAddress(fromAddress)
                 .fromWardName(trimToNull(warehouse.getWardName()))
-                .fromDistrictName(Boolean.TRUE.equals(warehouse.getIsNewAddress())
-                        ? null : trimToNull(warehouse.getDistrictName()))
+                .fromDistrictName(isNewFromAddress ? null : trimToNull(warehouse.getDistrictName()))
                 .fromProvinceName(trimToNull(warehouse.getProvinceName()))
-                .isNewFromAddress(Boolean.TRUE.equals(warehouse.getIsNewAddress()))
+                .isNewFromAddress(isNewFromAddress)
+                .fromWardIdV2(fromWardIdV2)
+                .fromAddressV2(isNewFromAddress ? fromAddress : null)
                 .weight(defaultPackageWeightGrams)
                 .length(defaultPackageLengthCm)
                 .width(defaultPackageWidthCm)
@@ -1737,6 +1807,27 @@ public class OrderServiceImpl implements OrderService {
                 .orderValue(order.getSubtotal().intValue())
                 .items(ghnItems)
                 .build();
+    }
+
+    private static String resolveGhnAddress(boolean isNewAddress, String detail, String wardName, String provinceName) {
+        if (!isNewAddress) {
+            return detail;
+        }
+        String full = GhnShippingFeeCalculator.fullAddress(detail, wardName, provinceName);
+        return StringUtils.hasText(full) ? full : detail;
+    }
+
+    private static String resolveStoredOrderWardCode(Order order) {
+        ShippingAddress sa = order.getShippingAddress();
+        if (sa == null || !StringUtils.hasText(sa.getWardCode())) {
+            return null;
+        }
+        String orderWard = trimToNull(order.getShippingWardName());
+        String saWard = trimToNull(sa.getWardName());
+        if (orderWard != null && saWard != null && !orderWard.equalsIgnoreCase(saWard)) {
+            return null;
+        }
+        return sa.getWardCode();
     }
 
     private static Instant parseGhnTime(String time) {
@@ -1757,15 +1848,17 @@ public class OrderServiceImpl implements OrderService {
 
     private void logGhnAddressBlocks(Order order, GhnCreateOrderRequest ghnRequest) {
         log.error(">>>> Dia chi gui GHN cho orderNo={}: to_name=[{}] to_phone=[{}] to_address=[{}] "
-                        + "to_ward_name=[{}] to_district_name=[{}] to_province_name=[{}] is_new_to_address={}",
+                        + "to_ward_name=[{}] to_district_name=[{}] to_province_name=[{}] is_new_to_address={} "
+                        + "to_ward_id_v2={} to_address_v2=[{}]",
                 order.getOrderNo(), ghnRequest.getToName(), ghnRequest.getToPhone(), ghnRequest.getToAddress(),
                 ghnRequest.getToWardName(), ghnRequest.getToDistrictName(), ghnRequest.getToProvinceName(),
-                ghnRequest.getIsNewToAddress());
+                ghnRequest.getIsNewToAddress(), ghnRequest.getToWardIdV2(), ghnRequest.getToAddressV2());
         log.error(">>>> Dia chi kho gui GHN cho orderNo={}: from_address=[{}] from_ward_name=[{}] "
-                        + "from_district_name=[{}] from_province_name=[{}] is_new_from_address={}",
+                        + "from_district_name=[{}] from_province_name=[{}] is_new_from_address={} "
+                        + "from_ward_id_v2={} from_address_v2=[{}]",
                 order.getOrderNo(), ghnRequest.getFromAddress(), ghnRequest.getFromWardName(),
                 ghnRequest.getFromDistrictName(), ghnRequest.getFromProvinceName(),
-                ghnRequest.getIsNewFromAddress());
+                ghnRequest.getIsNewFromAddress(), ghnRequest.getFromWardIdV2(), ghnRequest.getFromAddressV2());
     }
 
     private void releaseReservedProducts(UUID orderId) {

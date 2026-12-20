@@ -42,6 +42,18 @@ public class DemoWaybillController {
     @Value("${app.jwt.secret:rehome-waybill-secret}")
     private String jwtSecret;
 
+    @Value("${ghn.default-package.weight-grams:500}")
+    private int defaultWeightGrams;
+
+    @Value("${ghn.default-package.length-cm:30}")
+    private int defaultLengthCm;
+
+    @Value("${ghn.default-package.width-cm:20}")
+    private int defaultWidthCm;
+
+    @Value("${ghn.default-package.height-cm:10}")
+    private int defaultHeightCm;
+
     @GetMapping(value = "/orders/{id}/{printPath:printA5|print80x80|print52x70}", produces = MediaType.TEXT_HTML_VALUE)
     @Transactional(readOnly = true)
     public String printOrderWaybill(
@@ -55,7 +67,9 @@ public class DemoWaybillController {
             throw new ForbiddenException("Token in phiếu vận đơn không hợp lệ.");
         }
         List<OrderItem> items = orderItemRepository.findAllByOrder_IdWithProductOrderByIdAsc(id);
-        return GhnWaybillSupport.renderWaybillHtml(GhnWaybillSupport.fromOrder(order, items), printPath);
+        return GhnWaybillSupport.renderWaybillHtml(
+                GhnWaybillSupport.fromOrder(order, items, defaultWeightGrams, defaultLengthCm, defaultWidthCm, defaultHeightCm),
+                printPath);
     }
 
     @GetMapping(
@@ -82,9 +96,11 @@ public class DemoWaybillController {
             ShippingAddress resolvedAddr = returnRequest.getShipBackAddressId() != null
                     ? shippingAddressRepository.findById(returnRequest.getShipBackAddressId()).orElse(null)
                     : null;
-            data = GhnWaybillSupport.fromReturnShipBack(returnRequest, items, resolvedAddr);
+            data = GhnWaybillSupport.fromReturnShipBack(
+                    returnRequest, items, resolvedAddr, defaultWeightGrams, defaultLengthCm, defaultWidthCm, defaultHeightCm);
         } else {
-            data = GhnWaybillSupport.fromReturnPickup(returnRequest, items);
+            data = GhnWaybillSupport.fromReturnPickup(
+                    returnRequest, items, defaultWeightGrams, defaultLengthCm, defaultWidthCm, defaultHeightCm);
         }
         return GhnWaybillSupport.renderWaybillHtml(data, printPath);
     }

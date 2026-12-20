@@ -70,9 +70,16 @@ class GhnWaybillSupportTest {
                 .shippingAddressDetail("12 Nguyễn Huệ")
                 .shippingWardName("Phường Sài Gòn")
                 .shippingProvinceName("Hồ Chí Minh")
+                .subtotal(new BigDecimal("150000"))
+                .shippingFee(new BigDecimal("20900"))
+                .discountAmount(new BigDecimal("15000"))
+                .totalAmount(new BigDecimal("155900"))
+                .paymentMethod(com.rehome.rehome.entity.enums.OrderPaymentMethod.WALLET)
+                .buyerNote("Giao giờ hành chính")
                 .shipmentCreatedAt(Instant.parse("2026-12-19T09:00:00Z"))
+                .expectedDeliveryDate(Instant.parse("2026-12-22T09:00:00Z"))
                 .build();
-        Product product = Product.builder().id("HCM-AT-000001").name("Áo thun Uniqlo").build();
+        Product product = Product.builder().id("HCM-AT-000001").name("Áo thun Uniqlo").size("M").build();
         OrderItem item = OrderItem.builder().product(product).priceAtOrder(new BigDecimal("150000")).build();
 
         String html = GhnWaybillSupport.renderWaybillHtml(GhnWaybillSupport.fromOrder(order, List.of(item)), "printA5");
@@ -83,8 +90,16 @@ class GhnWaybillSupportTest {
                 .contains("OD-2026-000031")
                 .contains("Điểm ký gửi ReHome TP.HCM")
                 .contains("Áo thun Uniqlo")
+                .contains("(Size M)")
                 .contains("HCM-AT-000001")
+                .contains("150.000 đ")
+                .contains("20.900 đ")
+                .contains("-15.000 đ")
+                .contains("155.900 đ")
+                .contains("Đã thanh toán (Ví ReHome)")
+                .contains("Giao giờ hành chính")
                 .contains("Hàng hóa (Tổng SL: 1)")
+                .contains("0 VND")
                 .contains("Chuyển hoàn sau 3 lần phát")
                 .contains("&lt;script&gt;alert(1)&lt;/script&gt;")
                 .doesNotContain("<script>alert(1)</script>")

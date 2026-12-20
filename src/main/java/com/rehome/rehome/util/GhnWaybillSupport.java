@@ -1,5 +1,7 @@
 package com.rehome.rehome.util;
 
+import com.rehome.rehome.entity.enums.OrderPaymentMethod;
+import com.rehome.rehome.entity.enums.ShipBackPaymentMethod;
 import com.rehome.rehome.entity.marketplace.Order;
 import com.rehome.rehome.entity.marketplace.OrderItem;
 import com.rehome.rehome.entity.marketplace.ReturnRequest;
@@ -38,6 +40,7 @@ public final class GhnWaybillSupport {
     private static final Pattern FALLBACK_CODE_PATTERN = Pattern.compile("^L9[A-Z0-9]{5}$");
     private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     public static final String SCOPE_ORDER = "order";
     public static final String SCOPE_RETURN_PICKUP = "return-pickup";
@@ -52,12 +55,24 @@ public final class GhnWaybillSupport {
             String trackingCode,
             String orderNo,
             Instant createdAt,
+            Instant expectedDeliveryAt,
             String fromName,
             String fromPhone,
             String fromAddress,
             String toName,
             String toPhone,
             String toAddress,
+            BigDecimal subtotal,
+            BigDecimal shippingFee,
+            BigDecimal discountAmount,
+            BigDecimal totalAmount,
+            BigDecimal codAmount,
+            String paymentSummary,
+            String note,
+            int weightGrams,
+            int lengthCm,
+            int widthCm,
+            int heightCm,
             List<OrderItem> items) {
     }
 
@@ -147,11 +162,17 @@ public final class GhnWaybillSupport {
     }
 
     public static WaybillData fromOrder(Order order, List<OrderItem> items) {
+        return fromOrder(order, items, 500, 30, 20, 10);
+    }
+
+    public static WaybillData fromOrder(
+            Order order, List<OrderItem> items, int weightGrams, int lengthCm, int widthCm, int heightCm) {
         Warehouse warehouse = order.getWarehouse();
         return new WaybillData(
                 order.getGhnTrackingCode(),
                 order.getOrderNo(),
                 order.getShipmentCreatedAt() != null ? order.getShipmentCreatedAt() : Instant.now(),
+                order.getExpectedDeliveryDate(),
                 warehouse != null ? warehouse.getName() : "Điểm ký gửi ReHome",
                 warehouse != null ? warehouse.getPhone() : "",
                 warehouse != null
@@ -160,17 +181,35 @@ public final class GhnWaybillSupport {
                 order.getShippingRecipientName(),
                 order.getShippingPhone(),
                 joinAddress(order.getShippingAddressDetail(), order.getShippingWardName(), order.getShippingProvinceName()),
+                order.getSubtotal(),
+                order.getShippingFee(),
+                order.getDiscountAmount(),
+                order.getTotalAmount(),
+                BigDecimal.ZERO,
+                formatOrderPayment(order.getPaymentMethod()),
+                order.getBuyerNote(),
+                weightGrams,
+                lengthCm,
+                widthCm,
+                heightCm,
                 items
         );
     }
 
     public static WaybillData fromReturnPickup(ReturnRequest returnRequest, List<OrderItem> items) {
+        return fromReturnPickup(returnRequest, items, 500, 30, 20, 10);
+    }
+
+    public static WaybillData fromReturnPickup(
+            ReturnRequest returnRequest, List<OrderItem> items,
+            int weightGrams, int lengthCm, int widthCm, int heightCm) {
         Order order = returnRequest.getOrder();
         Warehouse warehouse = order.getWarehouse();
         return new WaybillData(
                 returnRequest.getGhnReturnTrackingCode(),
                 order.getOrderNo(),
                 returnRequest.getCreatedAt() != null ? returnRequest.getCreatedAt() : Instant.now(),
+                null,
                 order.getShippingRecipientName(),
                 order.getShippingPhone(),
                 joinAddress(order.getShippingAddressDetail(), order.getShippingWardName(), order.getShippingProvinceName()),
@@ -179,12 +218,29 @@ public final class GhnWaybillSupport {
                 warehouse != null
                         ? joinAddress(warehouse.getAddress(), warehouse.getWardName(), warehouse.getProvinceName())
                         : "",
+                order.getSubtotal(),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                order.getSubtotal(),
+                BigDecimal.ZERO,
+                "Thu hồi hàng trả (Người gửi trả cước)",
+                returnRequest.getReason(),
+                weightGrams,
+                lengthCm,
+                widthCm,
+                heightCm,
                 items
         );
     }
 
     public static WaybillData fromReturnShipBack(
             ReturnRequest returnRequest, List<OrderItem> items, ShippingAddress resolvedShipBackAddress) {
+        return fromReturnShipBack(returnRequest, items, resolvedShipBackAddress, 500, 30, 20, 10);
+    }
+
+    public static WaybillData fromReturnShipBack(
+            ReturnRequest returnRequest, List<OrderItem> items, ShippingAddress resolvedShipBackAddress,
+            int weightGrams, int lengthCm, int widthCm, int heightCm) {
         Order order = returnRequest.getOrder();
         Warehouse warehouse = order.getWarehouse();
         String toName = firstText(returnRequest.getShipBackRecipientName(),
@@ -202,10 +258,12 @@ public final class GhnWaybillSupport {
         String toProvince = firstText(returnRequest.getShipBackProvinceName(),
                 resolvedShipBackAddress != null ? resolvedShipBackAddress.getProvinceName() : null,
                 order.getShippingProvinceName());
+        BigDecimal shipBackFee = returnRequest.getShipBackFee() != null ? returnRequest.getShipBackFee() : BigDecimal.ZERO;
         return new WaybillData(
                 returnRequest.getShipBackTrackingCode(),
                 order.getOrderNo(),
                 returnRequest.getShipBackShippedAt() != null ? returnRequest.getShipBackShippedAt() : Instant.now(),
+                null,
                 warehouse != null ? warehouse.getName() : "Điểm ký gửi ReHome",
                 warehouse != null ? warehouse.getPhone() : "",
                 warehouse != null
@@ -214,6 +272,17 @@ public final class GhnWaybillSupport {
                 toName,
                 toPhone,
                 joinAddress(toDetail, toWard, toProvince),
+                order.getSubtotal(),
+                shipBackFee,
+                BigDecimal.ZERO,
+                shipBackFee,
+                BigDecimal.ZERO,
+                formatShipBackPayment(returnRequest.getShipBackPaymentMethod()),
+                "Gửi lại hàng trả - Đơn " + (order.getOrderNo() == null ? "" : order.getOrderNo()),
+                weightGrams,
+                lengthCm,
+                widthCm,
+                heightCm,
                 items
         );
     }
@@ -230,15 +299,47 @@ public final class GhnWaybillSupport {
                 totalQty += 1;
                 String sku = item.getProduct() != null ? safe(item.getProduct().getId()) : "";
                 String name = item.getProduct() != null ? safe(item.getProduct().getName()) : "Sản phẩm";
-                itemLines.append("<div class=\"item-line\">")
-                        .append(name)
-                        .append(sku.isEmpty() ? "" : " - " + sku)
-                        .append(", SL: 1</div>");
+                String size = item.getProduct() != null && StringUtils.hasText(item.getProduct().getSize())
+                        ? " (Size " + safe(item.getProduct().getSize()) + ")" : "";
+                String price = item.getPriceAtOrder() != null ? " · " + formatVnd(item.getPriceAtOrder()) : "";
+                itemLines.append("<div class=\"item-line\">- <strong>").append(name).append("</strong>")
+                        .append(size)
+                        .append(sku.isEmpty() ? "" : " [" + sku + "]")
+                        .append(" · SL: 1")
+                        .append(price)
+                        .append("</div>");
             }
         }
         if (itemLines.isEmpty()) {
-            itemLines.append("<div class=\"item-line\">Quần áo thời trang, SL: 1</div>");
+            itemLines.append("<div class=\"item-line\">- Sản phẩm đơn hàng, SL: 1</div>");
             totalQty = 1;
+        }
+
+        StringBuilder metaLines = new StringBuilder();
+        metaLines.append("<div><strong>Ngày tạo:</strong> ").append(safe(createdTime)).append("</div>");
+        if (data.expectedDeliveryAt() != null) {
+            metaLines.append("<div><strong>Dự kiến giao:</strong> ")
+                    .append(safe(DATE_FMT.format(data.expectedDeliveryAt().atZone(VN_ZONE))))
+                    .append("</div>");
+        }
+        if (data.subtotal() != null) {
+            metaLines.append("<div><strong>Tiền hàng:</strong> ").append(formatVnd(data.subtotal())).append("</div>");
+        }
+        if (data.shippingFee() != null && data.shippingFee().compareTo(BigDecimal.ZERO) > 0) {
+            metaLines.append("<div><strong>Phí vận chuyển:</strong> ").append(formatVnd(data.shippingFee())).append("</div>");
+        }
+        if (data.discountAmount() != null && data.discountAmount().compareTo(BigDecimal.ZERO) > 0) {
+            metaLines.append("<div><strong>Giảm giá:</strong> -").append(formatVnd(data.discountAmount())).append("</div>");
+        }
+        if (data.totalAmount() != null) {
+            metaLines.append("<div><strong>Tổng giá trị đơn:</strong> <strong>")
+                    .append(formatVnd(data.totalAmount())).append("</strong></div>");
+        }
+        if (StringUtils.hasText(data.paymentSummary())) {
+            metaLines.append("<div><strong>Thanh toán:</strong> ").append(safe(data.paymentSummary())).append("</div>");
+        }
+        if (StringUtils.hasText(data.note())) {
+            metaLines.append("<div><strong>Ghi chú:</strong> ").append(safe(data.note())).append("</div>");
         }
 
         String pageSizeCss = switch (printPath == null ? "printA5" : printPath) {
@@ -257,6 +358,11 @@ public final class GhnWaybillSupport {
                 : "<div class=\"brand-fallback\"><span>GHN</span> Express</div>";
 
         String barcodeSvg = buildBarcodeSvg(data.trackingCode());
+        String codText = formatPlainNumber(data.codAmount() != null ? data.codAmount() : BigDecimal.ZERO) + " VND";
+        int weightGrams = data.weightGrams() > 0 ? data.weightGrams() : 500;
+        String dimensionsText = (data.lengthCm() > 0 && data.widthCm() > 0 && data.heightCm() > 0)
+                ? " · Kích thước: " + data.lengthCm() + "×" + data.widthCm() + "×" + data.heightCm() + " cm"
+                : "";
 
         return """
                 <!DOCTYPE html>
@@ -308,35 +414,35 @@ public final class GhnWaybillSupport {
                       border-bottom: 1.5px dashed #333;
                     }
                     .addr-col { padding: 10px 14px; font-size: 14px; line-height: 1.45; }
-                    .addr-col + .addr-col { padding-left: 16px; }
+                    .addr-col + .addr-col { border-left: 1.2px solid #333; padding-left: 16px; }
                     .row-items {
                       display: grid; grid-template-columns: 50%% 50%%;
-                      border-bottom: 1.5px dashed #333; min-height: 68px;
+                      border-bottom: 1.5px dashed #333; min-height: 88px;
                     }
                     .meta-col {
                       padding: 10px 14px; font-size: 13px; line-height: 1.5;
                       border-right: 1.2px solid #333;
                     }
-                    .items-col { padding: 10px 16px; font-size: 14px; line-height: 1.45; }
-                    .item-line { padding-left: 12px; }
+                    .items-col { padding: 10px 16px; font-size: 13.5px; line-height: 1.5; }
+                    .item-line { padding-left: 6px; margin-top: 2px; }
                     .row-footer {
                       display: grid; grid-template-columns: 50%% 50%%; padding: 12px 14px 16px;
                       align-items: start;
                     }
                     .cod-col { padding-right: 12px; }
                     .cod-row {
-                      display: flex; align-items: baseline; gap: 14px; margin-bottom: 12px;
+                      display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px;
                       font-size: 14px;
                     }
-                    .cod-amount { font-size: 28px; font-weight: 800; letter-spacing: 0.5px; }
-                    .notes { font-size: 14px; line-height: 1.55; margin: 0; padding: 0; list-style: none; }
+                    .cod-amount { font-size: 26px; font-weight: 800; letter-spacing: 0.5px; }
+                    .notes { font-size: 13.5px; line-height: 1.55; margin: 0; padding: 0; list-style: none; }
                     .sign-col { padding-left: 16px; }
-                    .weight-line { font-size: 14px; margin-bottom: 10px; }
+                    .weight-line { font-size: 13.5px; margin-bottom: 10px; }
                     .sign-box {
-                      border: 1.5px solid #111; min-height: 108px; padding: 10px 12px; text-align: center;
+                      border: 1.5px solid #111; min-height: 104px; padding: 10px 12px; text-align: center;
                     }
                     .sign-title { font-size: 18px; font-weight: 800; margin-bottom: 4px; }
-                    .sign-sub { font-size: 14px; line-height: 1.35; }
+                    .sign-sub { font-size: 13.5px; line-height: 1.35; }
                     @media print {
                       body { background: #fff; padding: 0; }
                       .toolbar { display: none; }
@@ -363,19 +469,18 @@ public final class GhnWaybillSupport {
 
                     <div class="row-addr">
                       <div class="addr-col">
-                        <div><strong>Từ: %s %s</strong></div>
+                        <div><strong>Từ: %s · %s</strong></div>
                         <div>%s</div>
                       </div>
                       <div class="addr-col">
-                        <div><strong>Đến: %s %s</strong></div>
+                        <div><strong>Đến: %s · %s</strong></div>
                         <div>%s</div>
                       </div>
                     </div>
 
                     <div class="row-items">
                       <div class="meta-col">
-                        <div>Ngày tạo: %s</div>
-                        <div>Cước phí: Người gửi trả</div>
+                        %s
                       </div>
                       <div class="items-col">
                         <div><strong>Hàng hóa (Tổng SL: %d)</strong></div>
@@ -387,7 +492,7 @@ public final class GhnWaybillSupport {
                       <div class="cod-col">
                         <div class="cod-row">
                           <span>Tiền thu người nhận:</span>
-                          <span class="cod-amount">0</span>
+                          <span class="cod-amount">%s</span>
                         </div>
                         <ul class="notes">
                           <li>- Cho xem, không thử hàng,</li>
@@ -396,7 +501,7 @@ public final class GhnWaybillSupport {
                         </ul>
                       </div>
                       <div class="sign-col">
-                        <div class="weight-line">Khối lượng: 500 gram</div>
+                        <div class="weight-line">Khối lượng: %d gram%s</div>
                         <div class="sign-box">
                           <div class="sign-title">Chữ ký người nhận</div>
                           <div class="sign-sub">Xác nhận hàng nguyên vẹn, không bị móp/vỡ</div>
@@ -421,10 +526,43 @@ public final class GhnWaybillSupport {
                 safe(data.toName()),
                 safe(data.toPhone()),
                 safe(data.toAddress()),
-                safe(createdTime),
+                metaLines.toString(),
                 totalQty,
-                itemLines.toString()
+                itemLines.toString(),
+                safe(codText),
+                weightGrams,
+                safe(dimensionsText)
         );
+    }
+
+    private static String formatOrderPayment(OrderPaymentMethod method) {
+        if (method == null) {
+            return "Đã thanh toán trước";
+        }
+        return switch (method) {
+            case WALLET -> "Đã thanh toán (Ví ReHome)";
+            case VNPAY -> "Đã thanh toán (VNPay)";
+        };
+    }
+
+    private static String formatShipBackPayment(ShipBackPaymentMethod method) {
+        if (method == null) {
+            return "Đã thanh toán phí gửi lại";
+        }
+        return switch (method) {
+            case WALLET -> "Đã thanh toán phí gửi lại (Ví ReHome)";
+            case VNPAY -> "Đã thanh toán phí gửi lại (VNPay)";
+            case GHN_RECIPIENT -> "Người nhận trả cước";
+        };
+    }
+
+    private static String formatPlainNumber(BigDecimal amount) {
+        if (amount == null) {
+            return "0";
+        }
+        NumberFormat nf = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+        nf.setMaximumFractionDigits(0);
+        return nf.format(amount);
     }
 
     private static String loadDataUri(String resourcePath, String mimeType) {
